@@ -126,8 +126,7 @@ import json
 @app.get("/dummy")
 def dummy():
     ruta_archivo = "./geojson_example.json"
-    
-    # Leer el archivo y cargarlo como diccionario
+
     with open(ruta_archivo, "r", encoding="utf-8") as archivo:
         contenido = json.load(archivo)
         
