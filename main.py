@@ -9,13 +9,11 @@ from typing import Annotated, List
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
-from dummy_router import router as dummy_router
 from geojson_builder import build_geojson
 from inference import ModelService
 from LCI.pfi import get_photoplace
 
 app = FastAPI()
-app.include_router(dummy_router)
 
 # ── Configuración del modelo ────────────────────────────────────────────────
 
@@ -122,3 +120,15 @@ async def analizar(
 @app.get("/")
 def root():
     return {"message": "API de detección con geolocalización activa."}
+
+
+import json
+@app.get("/dummy")
+def dummy():
+    ruta_archivo = "./geojson_example.json"
+    
+    # Leer el archivo y cargarlo como diccionario
+    with open(ruta_archivo, "r", encoding="utf-8") as archivo:
+        contenido = json.load(archivo)
+        
+    return contenido
