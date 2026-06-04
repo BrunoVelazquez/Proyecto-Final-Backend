@@ -22,14 +22,14 @@ from .registry import MODEL_REGISTRY
 
 class ModelService:
     """
-    Punto de entrada único desde Flask para ejecutar inferencia.
+    Punto de entrada único desde FastAPI para ejecutar inferencia.
 
     Uso típico:
         service = ModelService(default_model_path="modelos/best.pt")
         result  = service.run(
             image_path="/tmp/uploads/foto.JPG",
             use_local=True,
-            local_path="/tmp/uploads/mi_modelo.pt",
+            local_path="/tmp/uploads/modelo.pt",
             confidence=0.3,
             device="cpu",
         )

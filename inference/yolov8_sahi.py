@@ -7,7 +7,7 @@ from .models import Detection, PredictionResult
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Adaptador concreto — YOLOv8SAHIAdapter
+# Implementación de clase abstracta de adaptador — YOLOv8SAHIAdapter
 #
 # Usa SAHI + Ultralytics YOLOv8 para inferencia con sliced prediction.
 # Hereda toda la gestión de ciclo de vida de BaseModelAdapter y sólo
@@ -27,7 +27,6 @@ class YOLOv8SAHIAdapter(BaseModelAdapter):
 
     _SAHI_MODEL_TYPE = "yolov8"
 
-    # ── Contrato: load ────────────────────────────────────────────────────
 
     def load(self) -> None:
         """Inicializa AutoDetectionModel de SAHI con el .pt indicado."""
@@ -46,8 +45,6 @@ class YOLOv8SAHIAdapter(BaseModelAdapter):
             device=self.device,
         )
         print("[YOLOv8SAHIAdapter] Modelo listo.")
-
-    # ── Contrato: predict ─────────────────────────────────────────────────
 
     def predict(
         self,

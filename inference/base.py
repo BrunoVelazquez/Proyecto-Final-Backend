@@ -38,8 +38,6 @@ class BaseModelAdapter(ModelAdapterProtocol):
         self._model = None                          # instancia interna del modelo
         self._config_hash: str = self._hash_config()
 
-    # ── Contrato obligatorio (deben implementar las subclases) ────────────
-
     @abstractmethod
     def load(self) -> None:
         """
@@ -58,8 +56,6 @@ class BaseModelAdapter(ModelAdapterProtocol):
     ) -> PredictionResult:
         """Ejecuta inferencia y devuelve un PredictionResult."""
 
-    # ── Helpers de ciclo de vida (disponibles para subclases) ─────────────
-
     @property
     def is_loaded(self) -> bool:
         """True si el modelo ya está en memoria."""
@@ -73,8 +69,6 @@ class BaseModelAdapter(ModelAdapterProtocol):
     def invalidate_cache(self) -> None:
         """Descarga el modelo de memoria; fuerza recarga en la próxima predicción."""
         self._model = None
-
-    # ── Internos ──────────────────────────────────────────────────────────
 
     def _hash_config(self) -> str:
         """Hash MD5 de la configuración actual para detectar cambios de parámetros."""

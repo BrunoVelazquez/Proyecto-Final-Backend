@@ -20,8 +20,8 @@ class Detection:
     def to_dict(self) -> dict:
         return {
             "category": self.category,
-            "score": round(self.score, 3),
-            "bbox": self.bbox,
+            "score": round(float(self.score), 3),
+            "bbox": [float(v) for v in self.bbox],
         }
 
 

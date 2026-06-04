@@ -3,3 +3,4 @@ uvicorn[standard]
 git+https://github.com/ImageLabUNS/LCI
 sahi
 ultralytics
+pillow
