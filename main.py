@@ -9,11 +9,13 @@ from typing import Annotated, List
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
+from custom_router import router as custom_router
 from geojson_builder import build_geojson
 from inference import ModelService
 from LCI.pfi import get_photoplace
 
 app = FastAPI()
+app.include_router(custom_router)
 
 # ── Configuración del modelo ────────────────────────────────────────────────
 
