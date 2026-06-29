@@ -121,7 +121,9 @@ def image_urls_view(request, filename):
         "cloud_url": supabase_url
     })
 
+from django.views.decorators.csrf import csrf_exempt
 
+@csrf_exempt
 def overpass_proxy_view(request):
     """
     Proxy server-side para Overpass API (OpenStreetMap).
