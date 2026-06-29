@@ -1,6 +1,17 @@
-fastapi
-uvicorn[standard]
+django
+django-cors-headers
 git+https://github.com/ImageLabUNS/LCI
-sahi
-ultralytics
+# sahi
+# ultralytics
 pillow
+sqlmodel
+geopandas
+pandas
+python-multipart
+plotly
+ipywidgets
+pytz
+psycopg2-binary
+dj-database-url
+python-dotenv
+supabase
