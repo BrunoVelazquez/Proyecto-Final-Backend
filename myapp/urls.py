@@ -14,7 +14,9 @@ urlpatterns = [
     path('db/geojson/', views.geojson_db_view, name='geojson_db'),
     path('db/imagenes/<str:filename>/', views.serve_image_view, name='serve_image'),
     path('db/imagenes/<str:filename>/urls/', views.image_urls_view, name='image_urls'),
+    path('overpass/', views.overpass_proxy_view, name='overpass_proxy'),
     # CORS preflight (OPTIONS) handlers
     path('db/geojson', cors_preflight, name='geojson_preflight'),
     path('db/imagenes/<str:filename>', cors_preflight, name='image_preflight'),
+    path('overpass', cors_preflight, name='overpass_preflight'),
 ]

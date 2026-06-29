@@ -120,3 +120,47 @@ def image_urls_view(request, filename):
         "thumbnail_url": thumb_url or f"{base_url}?res=thumb",
         "cloud_url": supabase_url
     })
+
+
+def overpass_proxy_view(request):
+    """
+    Proxy server-side para Overpass API (OpenStreetMap).
+    Evita CORS y bloqueos de datacenter que sufren los fetches directos del navegador.
+    Acepta POST con body 'data=<query>' o GET con ?data=<query>.
+    """
+    import urllib.parse
+
+    if request.method == 'OPTIONS':
+        response = HttpResponse()
+        response['Access-Control-Allow-Origin'] = '*'
+        response['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+        response['Access-Control-Allow-Headers'] = 'Content-Type'
+        return response
+
+    if request.method == 'POST':
+        body = request.body
+    else:
+        query = request.GET.get('data', '')
+        body = urllib.parse.urlencode({'data': query}).encode('utf-8')
+
+    overpass_url = 'https://overpass-api.de/api/interpreter'
+    req = urllib.request.Request(
+        overpass_url,
+        data=body,
+        method='POST',
+        headers={
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'User-Agent': 'ProyectoFinal/1.0 (university project)',
+            'Accept': 'application/json',
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = resp.read()
+            content_type = resp.headers.get('Content-Type', 'application/json')
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=502)
+
+    response = HttpResponse(data, content_type=content_type)
+    response['Access-Control-Allow-Origin'] = '*'
+    return response
