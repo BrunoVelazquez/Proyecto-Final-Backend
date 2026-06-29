@@ -32,10 +32,17 @@ SECRET_KEY = 'django-insecure-s8=7mwzj81$2ss_ybi3bwb-*x6vep80_)e5eu@!8z9x%b$@qs2
 DEBUG = True
 
 ALLOWED_HOSTS = [
-    '.vercel.app'
+    '.vercel.app',
+    'localhost',
+    '127.0.0.1',
 ]
 
+# Disable Django-generated redirects that strip CORS headers
+APPEND_SLASH = False
+SECURE_SSL_REDIRECT = False
+
 CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_CREDENTIALS = True
 
 
 # Application definition

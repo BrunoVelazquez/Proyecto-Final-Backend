@@ -56,7 +56,11 @@ def geojson_db_view(request):
         "type": "FeatureCollection",
         "features": features
     }
-    return JsonResponse(collection)
+    response = JsonResponse(collection)
+    response["Access-Control-Allow-Origin"] = "*"
+    response["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+    response["Access-Control-Allow-Headers"] = "Content-Type"
+    return response
 
 
 def serve_image_view(request, filename):
