@@ -31,7 +31,9 @@ SECRET_KEY = 'django-insecure-s8=7mwzj81$2ss_ybi3bwb-*x6vep80_)e5eu@!8z9x%b$@qs2
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [
+    'proyecto-final-backend-ne7oro4r5-bruno-velazquezs-projects.vercel.app'
+]
 
 
 # Application definition

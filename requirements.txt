@@ -1,8 +1,7 @@
 django
-uvicorn[standard]
 git+https://github.com/ImageLabUNS/LCI
-sahi
-ultralytics
+# sahi
+# ultralytics
 pillow
 sqlmodel
 geopandas
