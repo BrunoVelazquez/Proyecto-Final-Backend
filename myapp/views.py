@@ -4,7 +4,9 @@ from io import BytesIO
 from PIL import Image
 from django.conf import settings
 from django.http import JsonResponse, HttpResponse, HttpResponseRedirect, Http404
+from django.views.decorators.http import require_http_methods
 from .models import Campaign, CampaignImage
+from users.jwt_utils import jwt_required
 
 def geojson_db_view(request):
     """
@@ -166,6 +168,58 @@ def overpass_proxy_view(request):
     response = HttpResponse(data, content_type=content_type)
     response['Access-Control-Allow-Origin'] = '*'
     return response
+
+
+# ---------------------------------------------------------------------------
+# GET /api/campaigns/   (protected)
+# ---------------------------------------------------------------------------
+
+@jwt_required
+@require_http_methods(['GET'])
+def campaigns_list_view(request):
+    """
+    Return a list of all campaigns belonging to the authenticated user.
+
+    Requires: Authorization: Bearer <access_token>
+
+    Response 200:
+        {
+            "count": 2,
+            "campaigns": [
+                {
+                    "id": 1,
+                    "title": "Censo Aéreo 2023",
+                    "description": "...",
+                    "status": "completed",
+                    "date": "2023-10-04",
+                    "model_used": "ground_truth",
+                    "image_count": 42
+                },
+                ...
+            ]
+        }
+    """
+    campaigns = (
+        Campaign.objects
+        .filter(user=request.jwt_user)
+        .prefetch_related('images')
+        .order_by('-date', 'title')
+    )
+
+    data = [
+        {
+            'id':          c.id,
+            'title':       c.title,
+            'description': c.description,
+            'status':      c.status,
+            'date':        c.date.isoformat() if c.date else None,
+            'model_used':  c.model_used,
+            'image_count': c.images.count(),
+        }
+        for c in campaigns
+    ]
+
+    return JsonResponse({'count': len(data), 'campaigns': data})
 
 
 def hello(request):

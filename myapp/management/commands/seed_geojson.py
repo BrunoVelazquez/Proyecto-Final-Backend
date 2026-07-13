@@ -1,24 +1,24 @@
 import json
 from datetime import datetime
 from django.core.management.base import BaseCommand
-from django.contrib.auth.models import User
+from django.contrib.auth import get_user_model
 from myapp.models import Campaign, CampaignGPSLog, CampaignImage, Detection
+
+User = get_user_model()
 
 class Command(BaseCommand):
     help = 'Seeding inicial de la base de datos desde geojson_example.json'
 
     def handle(self, *args, **options):
         # 1. Crear Usuario
-        user, _ = User.objects.get_or_create(
-            username='admin',
-            defaults={
-                'email': 'admin@censos.com',
-                'first_name': 'Admin',
-                'last_name': 'Censos'
-            }
+        user, created = User.objects.get_or_create(
+            email='admin@censos.com',
+            defaults={'name': 'Admin Censos'}
         )
-        if not user.password:
+        if created:
             user.set_password('admin123')
+            user.is_staff = True
+            user.is_superuser = True
             user.save()
 
         # 2. Crear Campaña

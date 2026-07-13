@@ -14,6 +14,7 @@ from pathlib import Path
 import os
 import dj_database_url
 from dotenv import load_dotenv
+import datetime
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -26,7 +27,24 @@ load_dotenv(BASE_DIR / '.env', override=True)
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-s8=7mwzj81$2ss_ybi3bwb-*x6vep80_)e5eu@!8z9x%b$@qs2'
+SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-s8=7mwzj81$2ss_ybi3bwb-*x6vep80_)e5eu@!8z9x%b$@qs2')
+
+# ---------------------------------------------------------------------------
+# Auth
+# ---------------------------------------------------------------------------
+
+# Custom user model — must be set before any migration
+AUTH_USER_MODEL = 'users.User'
+
+# ---------------------------------------------------------------------------
+# JWT
+# ---------------------------------------------------------------------------
+
+# Secret used to sign tokens. In production, set JWT_SECRET_KEY in .env
+JWT_SECRET_KEY = os.environ.get('JWT_SECRET_KEY', SECRET_KEY)
+JWT_ALGORITHM  = 'HS256'
+# Access token lifetime in seconds (default: 15 minutes)
+JWT_ACCESS_TOKEN_LIFETIME = int(os.environ.get('JWT_ACCESS_TOKEN_LIFETIME', 60 * 15))
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
@@ -55,6 +73,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'users',
     'myapp',
 ]
 
