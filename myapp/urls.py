@@ -19,4 +19,5 @@ urlpatterns = [
     path('db/geojson', cors_preflight, name='geojson_preflight'),
     path('db/imagenes/<str:filename>', cors_preflight, name='image_preflight'),
     path('overpass', cors_preflight, name='overpass_preflight'),
+    path('', views.hello, name='hello')
 ]

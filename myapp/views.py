@@ -166,3 +166,7 @@ def overpass_proxy_view(request):
     response = HttpResponse(data, content_type=content_type)
     response['Access-Control-Allow-Origin'] = '*'
     return response
+
+
+def hello(request):
+    return HttpResponse("Hello world")
