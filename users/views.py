@@ -122,6 +122,95 @@ def me_view(request):
 
 
 # ---------------------------------------------------------------------------
+# POST /api/auth/test-email   (protected)
+# ---------------------------------------------------------------------------
+
+@csrf_exempt
+@require_http_methods(['POST', 'GET', 'OPTIONS'])
+def test_email_view(request):
+    """
+    POST/GET /api/auth/test-email
+
+    Envía un correo de prueba para verificar la configuración SMTP.
+    No requiere autenticación — solo para desarrollo/debugging.
+    """
+    if request.method == 'OPTIONS':
+        return _cors_preflight()
+
+    import asyncio
+    from email_service import send_analysis_complete_email
+
+    # Destinatario de prueba: se puede pasar ?to=... como query param, o usa EMAIL_HOST_USER del .env
+    import os
+    recipient_email = request.GET.get('to') or os.environ.get('EMAIL_HOST_USER', '')
+    recipient_name  = request.GET.get('name') or 'Usuario de Prueba'
+
+    if not recipient_email:
+        return JsonResponse({'ok': False, 'error': 'No se encontró destinatario. Pasá ?to=tu@correo.com en la URL.'}, status=400)
+
+    # Resultados de prueba simulando la estructura real de la inferencia
+    dummy_results = [
+        {
+            'image_name': 'IMG_001.jpg',
+            'model_name': 'YOLOv8-Test',
+            'total_detections': 3,
+            'track_point': {
+                'latitude': -38.713862,
+                'longitude': -62.263390,
+                'altitude': 25.4,
+                'accuracy': 3.1,
+                'timestamp': '2026-07-20 13:42:11',
+            },
+            'detections': [
+                {'category': 'plástico', 'score': 0.87, 'bbox': [120, 340, 280, 490]},
+                {'category': 'madera',   'score': 0.73, 'bbox': [400, 210, 530, 360]},
+                {'category': 'metal',    'score': 0.91, 'bbox': [600, 150, 720, 300]},
+            ],
+        },
+        {
+            'image_name': 'IMG_002.jpg',
+            'model_name': 'YOLOv8-Test',
+            'total_detections': 2,
+            'track_point': {
+                'latitude': -38.714100,
+                'longitude': -62.263750,
+                'altitude': 26.1,
+                'accuracy': 2.8,
+                'timestamp': '2026-07-20 13:42:25',
+            },
+            'detections': [
+                {'category': 'plástico', 'score': 0.95, 'bbox': [80, 200, 220, 380]},
+                {'category': 'plástico', 'score': 0.62, 'bbox': [340, 290, 460, 420]},
+            ],
+        },
+        {
+            'image_name': 'IMG_003.jpg',
+            'model_name': 'YOLOv8-Test',
+            'total_detections': 0,
+            'track_point': None,
+            'detections': [],
+        },
+    ]
+
+    try:
+        asyncio.run(
+            send_analysis_complete_email(
+                recipient_email=recipient_email,
+                recipient_name=recipient_name,
+                results=dummy_results,
+                model_name='YOLOv8-Test',
+            )
+        )
+        return JsonResponse({
+            'ok': True,
+            'message': f'Correo de prueba enviado exitosamente a {recipient_email}.',
+        })
+    except Exception as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=500)
+
+
+
+# ---------------------------------------------------------------------------
 # Helper
 # ---------------------------------------------------------------------------
 

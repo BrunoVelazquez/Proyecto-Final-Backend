@@ -16,3 +16,4 @@ dj-database-url
 python-dotenv
 supabase
 PyJWT>=2.8
+aiosmtplib>=3.0

@@ -6,13 +6,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Annotated, List
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
 from custom_router import router as custom_router
 from geojson_builder import build_geojson
 from inference import ModelService
 from LCI.pfi import get_photoplace
+from jwt_fastapi import TokenUser, get_current_user
+from email_service import send_analysis_complete_email
 
 app = FastAPI()
 app.include_router(custom_router)
@@ -87,6 +89,7 @@ async def test(request: Request):
 async def analizar(
     imagenes: Annotated[List[UploadFile], File()],
     gps_log:  Annotated[UploadFile, File()],
+    current_user: Annotated[TokenUser, Depends(get_current_user)],
 ):
     loop = asyncio.get_event_loop()
 
@@ -115,6 +118,19 @@ async def analizar(
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc))
 
+    # Modelo utilizado
+    model_name = results[0].get("model_name", "YOLOv8") if results else "YOLOv8"
+
+    # Enviar correo en segundo plano con el detalle completo de resultados
+    asyncio.create_task(
+        send_analysis_complete_email(
+            recipient_email=current_user.email,
+            recipient_name=current_user.name,
+            results=list(results),
+            model_name=model_name,
+        )
+    )
+
     geojson = build_geojson(list(results))
     return JSONResponse(content=geojson)
 
@@ -122,6 +138,31 @@ async def analizar(
 @app.get("/")
 def root():
     return {"message": "API de detección con geolocalización activa."}
+
+
+@app.post("/test-email")
+async def test_email(
+    current_user: Annotated[TokenUser, Depends(get_current_user)],
+):
+    """
+    Endpoint de prueba para verificar la configuración SMTP.
+    Envía un correo de ejemplo al usuario autenticado y espera el resultado.
+    """
+    try:
+        await send_analysis_complete_email(
+            recipient_email=current_user.email,
+            recipient_name=current_user.name,
+            image_count=12,
+            total_detections=47,
+            detections_by_class={"plástico": 28, "madera": 11, "metal": 8},
+            model_name="YOLOv8-Test",
+        )
+        return {
+            "ok": True,
+            "message": f"Correo de prueba enviado exitosamente a {current_user.email}.",
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Error al enviar correo: {exc}")
 
 
 import json

@@ -6,12 +6,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Annotated, List
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 
 from geojson_builder import build_geojson
 from inference import ModelService
 from LCI.pfi import get_photoplace
+from jwt_fastapi import TokenUser, get_current_user
+from email_service import send_analysis_complete_email
 
 router = APIRouter(prefix="/custom", tags=["custom"])
 
@@ -68,6 +70,7 @@ async def analizar_custom(
     imagenes: Annotated[List[UploadFile], File(description="Imágenes JPG/PNG")],
     gps_log:  Annotated[UploadFile,       File(description="Log GPS .txt")],
     modelo:   Annotated[UploadFile,       File(description="Pesos del modelo .pt — cualquier versión de YOLO")],
+    current_user: Annotated[TokenUser, Depends(get_current_user)],
 ):
     """
     Inferencia con modelo personalizado.
@@ -121,5 +124,18 @@ async def analizar_custom(
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc))
 
+    # Modelo utilizado
+    model_name = Path(modelo.filename).stem or "Modelo personalizado"
+
+    # Enviar correo en segundo plano con el detalle completo de resultados
+    asyncio.create_task(
+        send_analysis_complete_email(
+            recipient_email=current_user.email,
+            recipient_name=current_user.name,
+            results=list(results),
+            model_name=f"Custom: {model_name}",
+        )
+    )
+
     geojson = build_geojson(list(results))
-    return JSONResponse(content=geojson)
+    return JSONResponse(content=geojson)
