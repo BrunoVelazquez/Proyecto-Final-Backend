@@ -1,8 +1,6 @@
 from django.db import models
-from django.conf import settings
 
 class Campaign(models.Model):
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='campaigns')
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True, null=True)
     status = models.CharField(max_length=50, default='completed') # pending, processing, completed
@@ -11,17 +9,6 @@ class Campaign(models.Model):
 
     def __str__(self):
         return self.title
-
-
-class CampaignGPSLog(models.Model):
-    campaign = models.ForeignKey(Campaign, on_delete=models.CASCADE, related_name='gps_logs')
-    file_url = models.CharField(max_length=500)
-    filename = models.CharField(max_length=200)
-    format = models.CharField(max_length=50, default='txt')
-
-    def __str__(self):
-        return f"{self.filename} ({self.campaign.title})"
-
 
 class CampaignImage(models.Model):
     campaign = models.ForeignKey(Campaign, on_delete=models.CASCADE, related_name='images')
@@ -43,11 +30,6 @@ class Detection(models.Model):
     class_name = models.CharField(max_length=100, db_index=True) # almacena 'category' del GeoJSON
     score = models.FloatField(default=1.0)
     bbox = models.JSONField() # [xmin, ymin, xmax, ymax]
-
-    class Meta:
-        indexes = [
-            models.Index(fields=['class_name']),
-        ]
 
     def __str__(self):
         return f"{self.class_name} ({self.score})"

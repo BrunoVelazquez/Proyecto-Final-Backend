@@ -1,31 +1,17 @@
 import json
 from datetime import datetime
 from django.core.management.base import BaseCommand
-from django.contrib.auth import get_user_model
-from myapp.models import Campaign, CampaignGPSLog, CampaignImage, Detection
-
-User = get_user_model()
+from django.utils.timezone import make_aware
+from myapp.models import Campaign, CampaignImage, Detection
 
 class Command(BaseCommand):
     help = 'Seeding inicial de la base de datos desde geojson_example.json'
 
     def handle(self, *args, **options):
-        # 1. Crear Usuario
-        user, created = User.objects.get_or_create(
-            email='brunovelazquez327@gmail.com',
-            defaults={'name': 'Bruno Velazquez'}
-        )
-        if created:
-            user.set_password('admin123')
-            user.is_staff = True
-            user.is_superuser = True
-            user.save()
-
-        # 2. Crear Campaña
+        # 1. Crear Campaña
         campaign, _ = Campaign.objects.get_or_create(
             title='Censo Aéreo 2023',
             defaults={
-                'user': user,
                 'description': 'Relevamiento de fauna marina y residuos costeros',
                 'status': 'completed',
                 'date': '2023-10-04',
@@ -33,17 +19,7 @@ class Command(BaseCommand):
             }
         )
 
-        # 3. Crear Log GPS
-        CampaignGPSLog.objects.get_or_create(
-            campaign=campaign,
-            filename='log_gps_2023.txt',
-            defaults={
-                'file_url': '/data/datosGPS_censos_aereos_2023/log.txt',
-                'format': 'txt'
-            }
-        )
-
-        # 4. Cargar GeoJSON
+        # 2. Cargar GeoJSON
         ruta = './geojson_example.json'
         with open(ruta, 'r', encoding='utf-8') as f:
             data = json.load(f)
@@ -62,6 +38,7 @@ class Command(BaseCommand):
             if ts_str:
                 try:
                     ts = datetime.strptime(ts_str, '%Y-%m-%d %H:%M:%S')
+                    ts = make_aware(ts)
                 except ValueError:
                     pass
 
@@ -94,7 +71,7 @@ class Command(BaseCommand):
                     score=sc,
                     bbox=box
                 ))
-            
+
             img_obj.detections.all().delete()
             Detection.objects.bulk_create(det_objs)
 

@@ -1,3 +1,4 @@
+import json
 import os
 import urllib.request
 from io import BytesIO
@@ -5,8 +6,8 @@ from PIL import Image
 from django.conf import settings
 from django.http import JsonResponse, HttpResponse, HttpResponseRedirect, Http404
 from django.views.decorators.http import require_http_methods
+from django.views.decorators.csrf import csrf_exempt
 from .models import Campaign, CampaignImage
-from users.jwt_utils import jwt_required
 
 def geojson_db_view(request):
     """
@@ -123,7 +124,6 @@ def image_urls_view(request, filename):
         "cloud_url": supabase_url
     })
 
-from django.views.decorators.csrf import csrf_exempt
 
 @csrf_exempt
 def overpass_proxy_view(request):
@@ -171,55 +171,80 @@ def overpass_proxy_view(request):
 
 
 # ---------------------------------------------------------------------------
-# GET /api/campaigns/   (protected)
+# GET /api/campaigns/   → lista todas las campañas
+# POST /api/campaigns/  → crea una nueva campaña
 # ---------------------------------------------------------------------------
 
-@jwt_required
-@require_http_methods(['GET'])
+@csrf_exempt
+@require_http_methods(['GET', 'POST'])
 def campaigns_list_view(request):
     """
-    Return a list of all campaigns belonging to the authenticated user.
+    GET: Return a list of all campaigns.
+    POST: Create a new campaign.
 
-    Requires: Authorization: Bearer <access_token>
-
-    Response 200:
+    POST body (JSON):
         {
-            "count": 2,
-            "campaigns": [
-                {
-                    "id": 1,
-                    "title": "Censo Aéreo 2023",
-                    "description": "...",
-                    "status": "completed",
-                    "date": "2023-10-04",
-                    "model_used": "ground_truth",
-                    "image_count": 42
-                },
-                ...
-            ]
+            "title": "Mi Censo 2024",          ← required
+            "description": "...",              ← optional
+            "date": "2024-05-10",              ← optional (YYYY-MM-DD)
+            "model_used": "yolov8"             ← optional, default: ground_truth
         }
+
+    GET Response 200:
+        { "count": 2, "campaigns": [...] }
+
+    POST Response 201:
+        { "campaign": { "id": 3, "title": "...", ... } }
     """
-    campaigns = (
-        Campaign.objects
-        .filter(user=request.jwt_user)
-        .prefetch_related('images')
-        .order_by('-date', 'title')
+    if request.method == 'GET':
+        campaigns = (
+            Campaign.objects
+            .prefetch_related('images')
+            .order_by('-date', 'title')
+        )
+        data = [
+            {
+                'id':          c.id,
+                'title':       c.title,
+                'description': c.description,
+                'status':      c.status,
+                'date':        c.date.isoformat() if c.date else None,
+                'model_used':  c.model_used,
+                'image_count': c.images.count(),
+            }
+            for c in campaigns
+        ]
+        return JsonResponse({'count': len(data), 'campaigns': data})
+
+    # POST — crear nueva campaña
+    try:
+        body = json.loads(request.body)
+    except (json.JSONDecodeError, ValueError):
+        return JsonResponse({'error': 'Request body must be valid JSON.'}, status=400)
+
+    title = body.get('title', '').strip()
+    if not title:
+        return JsonResponse({'error': 'El campo "title" es obligatorio.'}, status=400)
+
+    campaign = Campaign.objects.create(
+        title=title,
+        description=body.get('description', ''),
+        date=body.get('date') or None,
+        model_used=body.get('model_used', 'ground_truth'),
+        status='pending',
     )
 
-    data = [
-        {
-            'id':          c.id,
-            'title':       c.title,
-            'description': c.description,
-            'status':      c.status,
-            'date':        c.date.isoformat() if c.date else None,
-            'model_used':  c.model_used,
-            'image_count': c.images.count(),
+    return JsonResponse({
+        'campaign': {
+            'id':          campaign.id,
+            'title':       campaign.title,
+            'description': campaign.description,
+            'status':      campaign.status,
+            'date':        campaign.date.isoformat() if campaign.date else None,
+            'model_used':  campaign.model_used,
+            'image_count': 0,
         }
-        for c in campaigns
-    ]
-
-    return JsonResponse({'count': len(data), 'campaigns': data})
+    }, status=201)
 
 
 def hello(request):
