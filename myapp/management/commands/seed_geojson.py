@@ -12,8 +12,8 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         # 1. Crear Usuario
         user, created = User.objects.get_or_create(
-            email='admin@censos.com',
-            defaults={'name': 'Admin Censos'}
+            email='brunovelazquez327@gmail.com',
+            defaults={'name': 'Bruno Velazquez'}
         )
         if created:
             user.set_password('admin123')
