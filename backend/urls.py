@@ -17,6 +17,6 @@ Including another URLconf
 from django.urls import path, include
 
 urlpatterns = [
-    path('api/', include('myapp.urls')),
-    path('', include('myapp.urls')),
+    path('api/', include('campaigns.urls')),
+    path('', include('campaigns.urls')),
 ]

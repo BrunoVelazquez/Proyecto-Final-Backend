@@ -2,7 +2,7 @@ import json
 from datetime import datetime
 from django.core.management.base import BaseCommand
 from django.utils.timezone import make_aware
-from myapp.models import Campaign, CampaignImage, Detection
+from campaigns.models import Campaign, CampaignImage, Detection
 
 class Command(BaseCommand):
     help = 'Seeding inicial de la base de datos desde geojson_example.json'
@@ -15,7 +15,7 @@ class Command(BaseCommand):
                 'description': 'Relevamiento de fauna marina y residuos costeros',
                 'status': 'completed',
                 'date': '2023-10-04',
-                'model_used': 'ground_truth'
+                'model_used': 'best.pt'
             }
         )
 

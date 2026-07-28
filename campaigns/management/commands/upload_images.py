@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 from django.core.management.base import BaseCommand
 from django.conf import settings
-from myapp.models import CampaignImage
+from campaigns.models import CampaignImage
 
 class Command(BaseCommand):
     help = 'Sube todas las imágenes locales de data/images/ al bucket de Supabase Storage'
