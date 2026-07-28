@@ -209,6 +209,7 @@ def campaigns_list_view(request):
                 'description': c.description,
                 'status':      c.status,
                 'date':        c.date.isoformat() if c.date else None,
+                'date_uploaded': c.date_uploaded.isoformat() if c.date_uploaded else None,
                 'model_used':  c.model_used,
                 'image_count': c.images.count(),
             }
@@ -241,6 +242,7 @@ def campaigns_list_view(request):
             'description': campaign.description,
             'status':      campaign.status,
             'date':        campaign.date.isoformat() if campaign.date else None,
+            'date_uploaded': campaign.date_uploaded.isoformat() if campaign.date_uploaded else None,
             'model_used':  campaign.model_used,
             'image_count': 0,
         }

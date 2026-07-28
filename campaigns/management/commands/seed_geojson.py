@@ -15,6 +15,7 @@ class Command(BaseCommand):
                 'description': 'Relevamiento de fauna marina y residuos costeros',
                 'status': 'completed',
                 'date': '2023-10-04',
+                'date_uploaded': '2026-01-01',
                 'model_used': 'best.pt'
             }
         )

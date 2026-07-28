@@ -5,6 +5,7 @@ class Campaign(models.Model):
     description = models.TextField(blank=True, null=True)
     status = models.CharField(max_length=50, default='completed') # pending, processing, completed
     date = models.DateField(null=True, blank=True)
+    date_uploaded = models.DateTimeField(null=True, auto_now_add=True)
     model_used = models.CharField(max_length=100, default='ground_truth')
 
     def __str__(self):
