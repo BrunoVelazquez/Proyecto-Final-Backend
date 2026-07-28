@@ -227,12 +227,14 @@ def campaigns_list_view(request):
     if not title:
         return JsonResponse({'error': 'El campo "title" es obligatorio.'}, status=400)
 
+    from django.utils import timezone
     campaign = Campaign.objects.create(
         title=title,
         description=body.get('description', ''),
         date=body.get('date') or None,
+        date_uploaded=timezone.now(),
         model_used=body.get('model_used', 'ground_truth'),
-        status='pending',
+        status='processing',
     )
 
     return JsonResponse({

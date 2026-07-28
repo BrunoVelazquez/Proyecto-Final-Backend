@@ -5,7 +5,7 @@ from django.utils.timezone import make_aware
 from campaigns.models import Campaign, CampaignImage, Detection
 
 class Command(BaseCommand):
-    help = 'Seeding inicial de la base de datos desde geojson_example.json'
+    help = 'Seeding inicial de la base de datos desde seed_campaigns.json'
 
     def handle(self, *args, **options):
         # 1. Crear Campaña
@@ -21,7 +21,7 @@ class Command(BaseCommand):
         )
 
         # 2. Cargar GeoJSON
-        ruta = './geojson_example.json'
+        ruta = './seed_campaigns.json'
         with open(ruta, 'r', encoding='utf-8') as f:
             data = json.load(f)
 
