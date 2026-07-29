@@ -7,4 +7,4 @@ GET {{baseUrl}}/hello
 GET {{baseUrl}}/campaigns/
 
 ### 3. Get detecciones de campaña
-GET {{baseUrl}}/db/geojson/
+GET {{baseUrl}}/campaigns/1/

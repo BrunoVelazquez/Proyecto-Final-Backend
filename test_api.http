@@ -17,8 +17,8 @@ POST {{baseUrl}}/campaigns/
 Content-Type: application/json
 
 {
-    "title": "Censo de Prueba",
-    "description": "Campaña creada vía API testing",
+    "title": "Censo de Prueba JSON",
+    "description": "Campaña creada vía API testing (sin imágenes)",
     "date": "2024-05-15",
     "model_used": "yolov8"
 }
@@ -28,7 +28,7 @@ Content-Type: application/json
 ### 4. Analizar imágenes y crear campaña (Subida de archivos)
 # Nota: Para probar subida de archivos (multipart/form-data) en este archivo .http,
 # necesitas proveer la ruta real en tu PC hacia los archivos en los campos correspondientes.
-POST {{baseUrl}}/analizar/
+POST {{baseUrl}}/campaigns/
 Content-Type: multipart/form-data; boundary=----WebKitFormBoundary7MA4YWxkTrZu0gW
 
 ------WebKitFormBoundary7MA4YWxkTrZu0gW
@@ -56,8 +56,9 @@ Content-Type: image/jpeg
 
 ---
 
-### 5. Obtener el GeoJSON de toda la base de datos
-GET {{baseUrl}}/db/geojson/
+### 5. Obtener el GeoJSON de una campaña específica
+# Asegurate de que el ID (ej: 1) corresponda a una campaña existente en tu DB
+GET {{baseUrl}}/campaigns/1/
 Accept: application/json
 
 ---

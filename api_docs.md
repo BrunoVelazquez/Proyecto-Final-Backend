@@ -102,15 +102,19 @@ geolocalización (via GPS log o EXIF) y devuelve los resultados consolidados en 
 
 ## 2. Base de Datos & GeoJSON
 
-### Obtener Todo el GeoJSON
+### Obtener Detalle de Campaña (GeoJSON)
 
-Devuelve la base de datos completa (todas las imágenes y sus detecciones) estructurada en un único `FeatureCollection` de GeoJSON compatible con Leaflet/OpenStreetMap.
+Devuelve las detecciones de una campaña específica estructuradas como `FeatureCollection` de GeoJSON, compatible con Leaflet/OpenStreetMap.
 
-- **URL:** `/db/geojson/`
+- **URL:** `/campaigns/:id/`
 - **Method:** `GET`
+- **URL Params:**
+  - `id` (integer, required): ID de la campaña.
 - **Success Response:**
   - **Code:** 200 OK
-  - **Content:** Un objeto GeoJSON completo (`type: "FeatureCollection"`).
+  - **Content:** Un objeto GeoJSON completo (`type: "FeatureCollection"`) con las imágenes y detecciones de esa campaña.
+- **Error Response:**
+  - **Code:** 404 Not Found — si la campaña con ese `id` no existe.
 
 ---
 

@@ -173,21 +173,31 @@ class CampaignListView(APIView):
 
 
 # ---------------------------------------------------------------------------
-# GET /api/db/geojson/
+# GET /api/campaigns/<campaign_id>/
 # ---------------------------------------------------------------------------
 
 @api_view(['GET'])
-def geojson_db_view(request):
+def campaign_detail_view(request, campaign_id):
     """
-    Devuelve toda la base de datos estructurada como GeoJSON FeatureCollection
-    (mismo formato que geojson_example.json).
+    Devuelve las detecciones de una campaña estructuradas como GeoJSON FeatureCollection,
+    compatible con Leaflet/OpenStreetMap.
+    Devuelve 404 si la campaña no existe.
     """
+    campaign = Campaign.objects.filter(id=campaign_id).first()
+    if not campaign:
+        return Response({'error': f'Campaña {campaign_id} no encontrada.'}, status=status.HTTP_404_NOT_FOUND)
+
     features = []
-    images = CampaignImage.objects.select_related('campaign').prefetch_related('detections').all()
+    images = (
+        CampaignImage.objects
+        .filter(campaign=campaign)
+        .prefetch_related('detections')
+    )
 
     for img in images:
         dets = [
             {
+                "id": d.id,
                 "category": d.class_name,
                 "score": d.score,
                 "bbox": d.bbox
@@ -208,7 +218,7 @@ def geojson_db_view(request):
                 "thumbnail_url": f"{base_img_url}?res=thumb",
                 "cloud_url": img.file_url,
                 "total_detections": len(dets),
-                "model_name": img.campaign.model_used if img.campaign else "ground_truth",
+                "model_name": campaign.model_used,
                 "detections": dets,
                 "summary": img.detections_summary,
                 "gps": {
@@ -223,11 +233,10 @@ def geojson_db_view(request):
         }
         features.append(feature)
 
-    collection = {
+    return Response({
         "type": "FeatureCollection",
         "features": features
-    }
-    return Response(collection)
+    })
 
 
 # ---------------------------------------------------------------------------

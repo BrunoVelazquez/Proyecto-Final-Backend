@@ -31,7 +31,6 @@ class CampaignSerializer(serializers.ModelSerializer):
         ]
 
     def get_image_count(self, obj):
-        # Aprovechar prefetch si ya se hizo, sino hacer query
         if hasattr(obj, '_prefetched_objects_cache') and 'images' in obj._prefetched_objects_cache:
             return len(obj._prefetched_objects_cache['images'])
         return obj.images.count()
