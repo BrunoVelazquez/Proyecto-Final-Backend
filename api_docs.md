@@ -100,8 +100,6 @@ geolocalización (via GPS log o EXIF) y devuelve los resultados consolidados en 
 
 ---
 
-## 2. Base de Datos & GeoJSON
-
 ### Obtener Detalle de Campaña (GeoJSON)
 
 Devuelve las detecciones de una campaña específica estructuradas como `FeatureCollection` de GeoJSON, compatible con Leaflet/OpenStreetMap.
@@ -118,7 +116,7 @@ Devuelve las detecciones de una campaña específica estructuradas como `Feature
 
 ---
 
-## 3. Imágenes
+## 2. Imágenes
 
 ### Obtener Imagen
 
@@ -132,9 +130,73 @@ Devuelve el binario (JPEG) de la imagen. Soporta resolución original o miniatur
   - **Code:** 200 OK
   - **Content-Type:** `image/jpeg`
 
----
+### Guardar Detecciones (Bulk Replace)
 
-## 4. Integración Externa
+Reemplaza masivamente todas las detecciones de una imagen con el estado final enviado por el frontend. Borra las detecciones anteriores y crea las nuevas de forma atómica. Recalcula `detections_summary` automáticamente.
+
+- **URL:** `/images/:image_id/detections/`
+- **Method:** `PUT`
+- **URL Params:**
+  - `image_id` (integer, required): ID interno de la imagen en la base de datos.
+- **Headers:** `Content-Type: application/json`
+- **Body:** Arreglo de detecciones con el estado final del editor.
+  ```json
+  [
+    {"category": "Ballena", "score": 0.95, "bbox": [10, 20, 100, 200]},
+    {"category": "Lobo marino", "score": 1.0, "bbox": [15, 30, 40, 50]}
+  ]
+  ```
+- **Success Response:**
+  - **Code:** 200 OK
+  - **Content:**
+    ```json
+    {
+      "image_id": 42,
+      "image_name": "DSC_0001.JPG",
+      "total_detections": 2,
+      "summary": {"Ballena": 1, "Lobo marino": 1}
+    }
+    ```
+- **Error Responses:**
+  - **Code:** 404 Not Found — si no existe la imagen con ese ID.
+  - **Code:** 400 Bad Request — si el body no es un arreglo JSON.
+
+
+### Actualizar Ubicación (Manual o Ajuste a Costa)
+
+Permite actualizar las coordenadas GPS de una imagen específica de forma individual. 
+Utilizado cuando un usuario mueve un marcador manualmente en el mapa, o cuando se aplica el ajuste a la línea de costa.
+
+- **URL:** `/images/:image_id/location/`
+- **Method:** `PUT`
+- **URL Params:**
+  - `image_id` (integer, required): ID interno de la imagen en la base de datos.
+- **Headers:** `Content-Type: application/json`
+- **Body:**
+  ```json
+  {
+    "latitude": -42.12345,
+    "longitude": -64.98765
+  }
+  ```
+- **Success Response:**
+  - **Code:** 200 OK
+  - **Content:**
+    ```json
+    {
+      "image_id": 42,
+      "image_name": "DSC_0001.JPG",
+      "latitude": -42.12345,
+      "longitude": -64.98765,
+      "status": "ok"
+    }
+    ```
+- **Error Responses:**
+  - **Code:** 404 Not Found — si no existe la imagen.
+  - **Code:** 400 Bad Request — si faltan parámetros en el body o son inválidos.
+
+
+## 3. Integración Externa
 
 ### Overpass Proxy
 

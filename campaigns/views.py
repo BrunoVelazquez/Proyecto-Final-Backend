@@ -143,6 +143,7 @@ class CampaignListView(APIView):
                         'coordinates': [tp['longitude'], tp['latitude']]
                     } if tp else None,
                     'properties': {
+                        'image_id':         cam_img.id,
                         'image_name':       r['image_name'],
                         'total_detections': r['total_detections'],
                         'model_name':       r['model_name'],
@@ -213,6 +214,7 @@ def campaign_detail_view(request, campaign_id):
                 "coordinates": [img.longitude, img.latitude]
             },
             "properties": {
+                "image_id": img.id,
                 "image_name": img.filename,
                 "file_url": f"{base_img_url}?res=orig",
                 "thumbnail_url": f"{base_img_url}?res=thumb",
@@ -287,6 +289,120 @@ def serve_image_view(request, filename):
 
 
 # ---------------------------------------------------------------------------
+# PUT /api/images/<image_id>/detections/
+# ---------------------------------------------------------------------------
+
+@api_view(['PUT'])
+def bulk_replace_detections_view(request, image_id):
+    """
+    Reemplaza masivamente todas las detecciones de una imagen.
+
+    Recibe el estado final de las detecciones (el arreglo completo tal cual
+    lo tiene el editor del frontend), borra las viejas, crea las nuevas en bulk
+    y recalcula el detections_summary de la imagen.
+
+    PUT body (JSON):
+        [
+            {"category": "Ballena", "score": 0.95, "bbox": [10, 20, 100, 200]},
+            {"category": "Lobo", "score": 1.0, "bbox": [15, 30, 40, 50]}
+        ]
+    """
+    img = CampaignImage.objects.filter(id=image_id).first()
+    if not img:
+        return Response(
+            {'error': f'Imagen con ID {image_id} no encontrada en la base de datos.'},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    new_detections_data = request.data
+    if not isinstance(new_detections_data, list):
+        return Response(
+            {'error': 'El body debe ser un arreglo JSON de detecciones.'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    # 1. Borrar todas las detecciones viejas de esta imagen
+    Detection.objects.filter(campaign_image=img).delete()
+
+    # 2. Crear las nuevas en bulk
+    to_create = []
+    summary = {}
+    for d in new_detections_data:
+        cat = d.get('category', 'unknown')
+        to_create.append(Detection(
+            campaign_image=img,
+            class_id=0,
+            class_name=cat,
+            score=d.get('score', 1.0),
+            bbox=d.get('bbox', []),
+        ))
+        summary[cat] = summary.get(cat, 0) + 1
+
+    Detection.objects.bulk_create(to_create)
+
+    # 3. Actualizar el resumen de la imagen
+    img.detections_summary = summary
+    img.save(update_fields=['detections_summary'])
+
+    return Response({
+        'image_id': image_id,
+        'image_name': img.filename,
+        'total_detections': len(to_create),
+        'summary': summary,
+    })
+
+
+# ---------------------------------------------------------------------------
+# PUT /api/images/<image_id>/location/
+# ---------------------------------------------------------------------------
+
+@api_view(['PUT'])
+def update_image_location_view(request, image_id):
+    """
+    Actualiza las coordenadas GPS de una imagen.
+    
+    PUT body (JSON):
+        {
+            "latitude": -42.123,
+            "longitude": -64.456
+        }
+    """
+    img = CampaignImage.objects.filter(id=image_id).first()
+    if not img:
+        return Response(
+            {'error': f'Imagen con ID {image_id} no encontrada.'},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    lat = request.data.get('latitude')
+    lon = request.data.get('longitude')
+
+    if lat is None or lon is None:
+        return Response(
+            {'error': 'Se requieren latitude y longitude en el body.'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    try:
+        img.latitude = float(lat)
+        img.longitude = float(lon)
+        img.save(update_fields=['latitude', 'longitude'])
+    except ValueError:
+        return Response(
+            {'error': 'Las coordenadas deben ser números válidos.'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    return Response({
+        'image_id': image_id,
+        'image_name': img.filename,
+        'latitude': img.latitude,
+        'longitude': img.longitude,
+        'status': 'ok'
+    })
+
+
+# ---------------------------------------------------------------------------
 # GET/POST /api/overpass/
 # ---------------------------------------------------------------------------
 
@@ -295,7 +411,17 @@ class OverpassProxyView(APIView):
     Proxy server-side para Overpass API (OpenStreetMap).
     Evita CORS y bloqueos de datacenter que sufren los fetches directos del navegador.
     Acepta POST con body 'data=<query>' o GET con ?data=<query>.
+
+    Usa múltiples servidores públicos de Overpass con fallback automático para
+    mitigar el rate-limiting y caídas eventuales del servidor principal.
     """
+
+    # Servidores públicos de Overpass en orden de preferencia
+    OVERPASS_SERVERS = [
+        'https://overpass-api.de/api/interpreter',
+        'https://overpass.kumi.systems/api/interpreter',
+        'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+    ]
 
     def get(self, request):
         return self._proxy(request)
@@ -312,24 +438,30 @@ class OverpassProxyView(APIView):
             query = request.GET.get('data', '')
             body = urllib.parse.urlencode({'data': query}).encode('utf-8')
 
-        overpass_url = 'https://overpass-api.de/api/interpreter'
-        req = urllib.request.Request(
-            overpass_url,
-            data=body,
-            method='POST',
-            headers={
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'User-Agent': 'ProyectoFinal/1.0 (university project)',
-                'Accept': 'application/json',
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                data = resp.read()
-                content_type = resp.headers.get('Content-Type', 'application/json')
-        except Exception as e:
-            return Response({'error': str(e)}, status=status.HTTP_502_BAD_GATEWAY)
+        last_error = None
+        for overpass_url in self.OVERPASS_SERVERS:
+            req = urllib.request.Request(
+                overpass_url,
+                data=body,
+                method='POST',
+                headers={
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'User-Agent': 'ProyectoFinal/1.0 (university project)',
+                    'Accept': 'application/json',
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=40) as resp:
+                    data = resp.read()
+                    content_type = resp.headers.get('Content-Type', 'application/json')
+                response = HttpResponse(data, content_type=content_type)
+                response['Access-Control-Allow-Origin'] = '*'
+                return response
+            except Exception as e:
+                last_error = e
+                continue  # Intentar con el siguiente servidor
 
-        response = HttpResponse(data, content_type=content_type)
-        response['Access-Control-Allow-Origin'] = '*'
-        return response
+        return Response(
+            {'error': f'Todos los servidores Overpass fallaron. Último error: {last_error}'},
+            status=status.HTTP_502_BAD_GATEWAY
+        )
