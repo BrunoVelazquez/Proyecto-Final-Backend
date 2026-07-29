@@ -18,5 +18,4 @@ from django.urls import path, include
 
 urlpatterns = [
     path('api/', include('campaigns.urls')),
-    path('', include('campaigns.urls')),
 ]

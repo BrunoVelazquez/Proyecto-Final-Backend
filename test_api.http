@@ -1,0 +1,93 @@
+@baseUrl = http://localhost:8000/api
+
+### 1. Test Básico - Hello World
+GET {{baseUrl}}/hello
+Accept: application/json
+
+---
+
+### 2. Obtener todas las campañas
+GET {{baseUrl}}/campaigns/
+Accept: application/json
+
+---
+
+### 3. Crear una nueva campaña (solo metadata, sin imágenes)
+POST {{baseUrl}}/campaigns/
+Content-Type: application/json
+
+{
+    "title": "Censo de Prueba",
+    "description": "Campaña creada vía API testing",
+    "date": "2024-05-15",
+    "model_used": "yolov8"
+}
+
+---
+
+### 4. Analizar imágenes y crear campaña (Subida de archivos)
+# Nota: Para probar subida de archivos (multipart/form-data) en este archivo .http,
+# necesitas proveer la ruta real en tu PC hacia los archivos en los campos correspondientes.
+POST {{baseUrl}}/analizar/
+Content-Type: multipart/form-data; boundary=----WebKitFormBoundary7MA4YWxkTrZu0gW
+
+------WebKitFormBoundary7MA4YWxkTrZu0gW
+Content-Disposition: form-data; name="title"
+
+Campaña Test Inferencia
+------WebKitFormBoundary7MA4YWxkTrZu0gW
+Content-Disposition: form-data; name="description"
+
+Prueba subiendo una imagen desde el REST client
+------WebKitFormBoundary7MA4YWxkTrZu0gW
+Content-Disposition: form-data; name="date"
+
+2024-07-28
+------WebKitFormBoundary7MA4YWxkTrZu0gW
+Content-Disposition: form-data; name="model_used"
+
+yolov8
+------WebKitFormBoundary7MA4YWxkTrZu0gW
+Content-Disposition: form-data; name="imagenes"; filename="prueba1.jpg"
+Content-Type: image/jpeg
+
+< ./data/images/imagen_1.JPG
+------WebKitFormBoundary7MA4YWxkTrZu0gW--
+
+---
+
+### 5. Obtener el GeoJSON de toda la base de datos
+GET {{baseUrl}}/db/geojson/
+Accept: application/json
+
+---
+
+### 6. Obtener URLs de una imagen específica
+# Cambia "imagen_1.JPG" por un nombre que sepas que existe en la BD
+GET {{baseUrl}}/db/imagenes/imagen_1.JPG/urls/
+Accept: application/json
+
+---
+
+### 7. Ver o descargar la imagen (Resolución Original)
+GET {{baseUrl}}/db/imagenes/imagen_1.JPG/?res=orig
+
+---
+
+### 8. Ver o descargar el Thumbnail de la imagen
+GET {{baseUrl}}/db/imagenes/imagen_1.JPG/?res=thumb
+
+---
+
+### 9. Proxy Overpass API (Test GET)
+# Busca nodos en un bounding box pequeño (ejemplo de la costa de Península Valdés)
+GET {{baseUrl}}/overpass/?data=[out:json];node(42.2,-64.3,42.3,-64.2);out%205;
+Accept: application/json
+
+---
+
+### 10. Proxy Overpass API (Test POST)
+POST {{baseUrl}}/overpass/
+Content-Type: application/x-www-form-urlencoded
+
+data=[out:json];node(42.2,-64.3,42.3,-64.2);out 5;

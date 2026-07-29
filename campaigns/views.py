@@ -1,14 +1,182 @@
-import json
 import os
+import tempfile
 import urllib.request
 from io import BytesIO
+from pathlib import Path
+
 from PIL import Image
 from django.conf import settings
-from django.http import JsonResponse, HttpResponse, HttpResponseRedirect, Http404
-from django.views.decorators.http import require_http_methods
-from django.views.decorators.csrf import csrf_exempt
-from .models import Campaign, CampaignImage
+from django.http import HttpResponse, HttpResponseRedirect, Http404
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
+from .models import Campaign, CampaignImage, Detection
+from .serializers import CampaignSerializer, CampaignCreateSerializer
+from inference import run_campaign
+
+
+# ---------------------------------------------------------------------------
+# GET /api/hello
+# ---------------------------------------------------------------------------
+
+@api_view(['GET'])
+def hello(request):
+    return Response({"message": "Hello world!"})
+
+
+# ---------------------------------------------------------------------------
+# GET  /api/campaigns/  → lista todas las campañas
+# POST /api/campaigns/  → crea campaña + corre inferencia ML sobre las imágenes
+# ---------------------------------------------------------------------------
+
+class CampaignListView(APIView):
+    """
+    GET: Devuelve la lista de todas las campañas ordenadas por fecha descendente.
+
+    POST: Crea una campaña y ejecuta el modelo de ML sobre las imágenes enviadas.
+          Devuelve la campaña creada junto con el GeoJSON de detecciones.
+
+    POST body (multipart/form-data):
+        imagenes    – archivo(s) de imagen   (required, múltiple)
+        title       – str                    (optional, default: "Nueva Campaña")
+        description – str                    (optional)
+        date        – YYYY-MM-DD             (optional)
+        model_used  – str                    (optional, default: "yolov8")
+        gps_log     – archivo TXT/CSV GPS    (optional)
+    """
+
+    def get(self, request):
+        campaigns = (
+            Campaign.objects
+            .prefetch_related('images')
+            .order_by('-date', 'title')
+        )
+        serializer = CampaignSerializer(campaigns, many=True)
+        return Response({'count': campaigns.count(), 'campaigns': serializer.data})
+
+    def post(self, request):
+        imagenes = request.FILES.getlist('imagenes')
+        if not imagenes:
+            return Response(
+                {'error': 'Se debe subir al menos una imagen.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        title       = request.POST.get('title', '').strip() or 'Nueva Campaña'
+        description = request.POST.get('description', '')
+        date        = request.POST.get('date') or None
+        model_used  = request.POST.get('model_used', 'yolov8')
+        gps_log     = request.FILES.get('gps_log')
+
+        # Crear campaña con estado 'processing'
+        campaign = Campaign.objects.create(
+            title=title,
+            description=description,
+            date=date,
+            date_uploaded=timezone.now(),
+            model_used=model_used,
+            status='processing',
+        )
+
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp = Path(tmpdir)
+
+                # Guardar GPS log si se adjuntó
+                gps_log_path = None
+                if gps_log:
+                    gps_log_path = str(tmp / gps_log.name)
+                    with open(gps_log_path, 'wb') as f:
+                        for chunk in gps_log.chunks():
+                            f.write(chunk)
+
+                # Guardar imágenes temporalmente
+                img_paths = []
+                for upload in imagenes:
+                    p = tmp / upload.name
+                    with open(p, 'wb') as f:
+                        for chunk in upload.chunks():
+                            f.write(chunk)
+                    img_paths.append(str(p))
+
+                # Delegar inferencia al módulo ML
+                results = run_campaign(img_paths, gps_log_path)
+
+            # Persistir resultados en la base de datos
+            geojson_features = []
+            for r in results:
+                tp = r['track_point']
+
+                summary = {}
+                for d in r['detections']:
+                    summary[d.category] = summary.get(d.category, 0) + 1
+
+                cam_img = CampaignImage.objects.create(
+                    campaign=campaign,
+                    filename=r['image_name'],
+                    file_url='',
+                    latitude=tp['latitude']   if tp else None,
+                    longitude=tp['longitude'] if tp else None,
+                    altitude=tp['altitude']   if tp else None,
+                    captured_timestamp=tp['timestamp'] if tp and tp.get('timestamp') else None,
+                    detections_summary=summary,
+                )
+
+                Detection.objects.bulk_create([
+                    Detection(
+                        campaign_image=cam_img,
+                        class_id=0,
+                        class_name=d.category,
+                        score=d.score,
+                        bbox=d.bbox,
+                    )
+                    for d in r['detections']
+                ])
+
+                geojson_features.append({
+                    'type': 'Feature',
+                    'geometry': {
+                        'type': 'Point',
+                        'coordinates': [tp['longitude'], tp['latitude']]
+                    } if tp else None,
+                    'properties': {
+                        'image_name':       r['image_name'],
+                        'total_detections': r['total_detections'],
+                        'model_name':       r['model_name'],
+                        'detections':       [d.to_dict() for d in r['detections']],
+                        'summary':          summary,
+                        'gps':              tp,
+                        'gps_matched':      tp is not None,
+                    },
+                })
+
+            campaign.status = 'completed'
+            campaign.save()
+
+        except Exception as exc:
+            campaign.status = 'error'
+            campaign.save()
+            return Response({'error': str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        return Response({
+            'campaign': {
+                'id':          campaign.id,
+                'title':       campaign.title,
+                'status':      campaign.status,
+                'image_count': len(results),
+            },
+            'geojson': {'type': 'FeatureCollection', 'features': geojson_features},
+        }, status=status.HTTP_201_CREATED)
+
+
+# ---------------------------------------------------------------------------
+# GET /api/db/geojson/
+# ---------------------------------------------------------------------------
+
+@api_view(['GET'])
 def geojson_db_view(request):
     """
     Devuelve toda la base de datos estructurada como GeoJSON FeatureCollection
@@ -59,13 +227,14 @@ def geojson_db_view(request):
         "type": "FeatureCollection",
         "features": features
     }
-    response = JsonResponse(collection)
-    response["Access-Control-Allow-Origin"] = "*"
-    response["Access-Control-Allow-Methods"] = "GET, OPTIONS"
-    response["Access-Control-Allow-Headers"] = "Content-Type"
-    return response
+    return Response(collection)
 
 
+# ---------------------------------------------------------------------------
+# GET /api/db/imagenes/<filename>/
+# ---------------------------------------------------------------------------
+
+@api_view(['GET'])
 def serve_image_view(request, filename):
     """
     Sirve la imagen desde data/images/ o desde Supabase Storage si no está en local.
@@ -88,7 +257,7 @@ def serve_image_view(request, filename):
         with open(image_path, 'rb') as f:
             return HttpResponse(f.read(), content_type='image/jpeg')
 
-    # 2. Si no existe en local (ej. en producción o ignorado en git), buscar en Supabase Storage
+    # 2. Si no existe en local, buscar en Supabase Storage
     img_obj = CampaignImage.objects.filter(filename=filename).first()
     if img_obj and img_obj.file_url:
         if res == 'thumb':
@@ -100,14 +269,19 @@ def serve_image_view(request, filename):
                     buffer = BytesIO()
                     img.save(buffer, format='JPEG', quality=80)
                     return HttpResponse(buffer.getvalue(), content_type='image/jpeg')
-            except Exception as e:
+            except Exception:
                 pass
-        # Si piden original y está en nube, redirigir directo al Storage para no saturar la RAM
+        # Si piden original y está en nube, redirigir directo al Storage
         return HttpResponseRedirect(img_obj.file_url)
 
     raise Http404("Imagen no encontrada ni en local ni en Supabase Storage")
 
 
+# ---------------------------------------------------------------------------
+# GET /api/db/imagenes/<filename>/urls/
+# ---------------------------------------------------------------------------
+
+@api_view(['GET'])
 def image_urls_view(request, filename):
     """
     Devuelve un JSON con las URLs de resolución original y thumbnail.
@@ -117,7 +291,7 @@ def image_urls_view(request, filename):
     thumb_url = supabase_url.replace('/images/', '/images/thumbs/') if supabase_url else None
 
     base_url = request.build_absolute_uri(f'/api/db/imagenes/{filename}/')
-    return JsonResponse({
+    return Response({
         "image_name": filename,
         "original_url": supabase_url or f"{base_url}?res=orig",
         "thumbnail_url": thumb_url or f"{base_url}?res=thumb",
@@ -125,131 +299,50 @@ def image_urls_view(request, filename):
     })
 
 
-@csrf_exempt
-def overpass_proxy_view(request):
+# ---------------------------------------------------------------------------
+# GET/POST /api/overpass/
+# ---------------------------------------------------------------------------
+
+class OverpassProxyView(APIView):
     """
     Proxy server-side para Overpass API (OpenStreetMap).
     Evita CORS y bloqueos de datacenter que sufren los fetches directos del navegador.
     Acepta POST con body 'data=<query>' o GET con ?data=<query>.
     """
-    import urllib.parse
 
-    if request.method == 'OPTIONS':
-        response = HttpResponse()
-        response['Access-Control-Allow-Origin'] = '*'
-        response['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
-        response['Access-Control-Allow-Headers'] = 'Content-Type'
-        return response
+    def get(self, request):
+        return self._proxy(request)
 
-    if request.method == 'POST':
-        body = request.body
-    else:
-        query = request.GET.get('data', '')
-        body = urllib.parse.urlencode({'data': query}).encode('utf-8')
+    def post(self, request):
+        return self._proxy(request)
 
-    overpass_url = 'https://overpass-api.de/api/interpreter'
-    req = urllib.request.Request(
-        overpass_url,
-        data=body,
-        method='POST',
-        headers={
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': 'ProyectoFinal/1.0 (university project)',
-            'Accept': 'application/json',
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            data = resp.read()
-            content_type = resp.headers.get('Content-Type', 'application/json')
-    except Exception as e:
-        return JsonResponse({'error': str(e)}, status=502)
+    def _proxy(self, request):
+        import urllib.parse
 
-    response = HttpResponse(data, content_type=content_type)
-    response['Access-Control-Allow-Origin'] = '*'
-    return response
+        if request.method == 'POST':
+            body = request.body
+        else:
+            query = request.GET.get('data', '')
+            body = urllib.parse.urlencode({'data': query}).encode('utf-8')
 
-
-# ---------------------------------------------------------------------------
-# GET /api/campaigns/   → lista todas las campañas
-# POST /api/campaigns/  → crea una nueva campaña
-# ---------------------------------------------------------------------------
-
-@csrf_exempt
-@require_http_methods(['GET', 'POST'])
-def campaigns_list_view(request):
-    """
-    GET: Return a list of all campaigns.
-    POST: Create a new campaign.
-
-    POST body (JSON):
-        {
-            "title": "Mi Censo 2024",          ← required
-            "description": "...",              ← optional
-            "date": "2024-05-10",              ← optional (YYYY-MM-DD)
-            "model_used": "yolov8"             ← optional, default: ground_truth
-        }
-
-    GET Response 200:
-        { "count": 2, "campaigns": [...] }
-
-    POST Response 201:
-        { "campaign": { "id": 3, "title": "...", ... } }
-    """
-    if request.method == 'GET':
-        campaigns = (
-            Campaign.objects
-            .prefetch_related('images')
-            .order_by('-date', 'title')
+        overpass_url = 'https://overpass-api.de/api/interpreter'
+        req = urllib.request.Request(
+            overpass_url,
+            data=body,
+            method='POST',
+            headers={
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'User-Agent': 'ProyectoFinal/1.0 (university project)',
+                'Accept': 'application/json',
+            },
         )
-        data = [
-            {
-                'id':          c.id,
-                'title':       c.title,
-                'description': c.description,
-                'status':      c.status,
-                'date':        c.date.isoformat() if c.date else None,
-                'date_uploaded': c.date_uploaded.isoformat() if c.date_uploaded else None,
-                'model_used':  c.model_used,
-                'image_count': c.images.count(),
-            }
-            for c in campaigns
-        ]
-        return JsonResponse({'count': len(data), 'campaigns': data})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = resp.read()
+                content_type = resp.headers.get('Content-Type', 'application/json')
+        except Exception as e:
+            return Response({'error': str(e)}, status=status.HTTP_502_BAD_GATEWAY)
 
-    # POST — crear nueva campaña
-    try:
-        body = json.loads(request.body)
-    except (json.JSONDecodeError, ValueError):
-        return JsonResponse({'error': 'Request body must be valid JSON.'}, status=400)
-
-    title = body.get('title', '').strip()
-    if not title:
-        return JsonResponse({'error': 'El campo "title" es obligatorio.'}, status=400)
-
-    from django.utils import timezone
-    campaign = Campaign.objects.create(
-        title=title,
-        description=body.get('description', ''),
-        date=body.get('date') or None,
-        date_uploaded=timezone.now(),
-        model_used=body.get('model_used', 'ground_truth'),
-        status='processing',
-    )
-
-    return JsonResponse({
-        'campaign': {
-            'id':          campaign.id,
-            'title':       campaign.title,
-            'description': campaign.description,
-            'status':      campaign.status,
-            'date':        campaign.date.isoformat() if campaign.date else None,
-            'date_uploaded': campaign.date_uploaded.isoformat() if campaign.date_uploaded else None,
-            'model_used':  campaign.model_used,
-            'image_count': 0,
-        }
-    }, status=201)
-
-
-def hello(request):
-    return HttpResponse("Hello world")
+        response = HttpResponse(data, content_type=content_type)
+        response['Access-Control-Allow-Origin'] = '*'
+        return response

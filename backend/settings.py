@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'django.contrib.contenttypes',
     'django.contrib.staticfiles',
+    'rest_framework',
     'campaigns',
 ]
 
