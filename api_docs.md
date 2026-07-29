@@ -85,8 +85,8 @@ geolocalización (via GPS log o EXIF) y devuelve los resultados consolidados en 
               "total_detections": 5,
               "model_name": "best.pt",
               "detections": ["..."],
-              "summary": {"lobo": 5},
-              "gps": {"...": "..."},
+              "summary": { "lobo": 5 },
+              "gps": { "...": "..." },
               "gps_matched": true
             }
           }
@@ -124,31 +124,13 @@ Devuelve las detecciones de una campaña específica estructuradas como `Feature
 
 Devuelve el binario (JPEG) de la imagen. Soporta resolución original o miniatura en tiempo real. Busca primero en disco local, y si no la encuentra, intenta descargarla desde Supabase Storage.
 
-- **URL:** `/db/imagenes/:filename/`
+- **URL:** `/images/:filename/`
 - **Method:** `GET`
 - **Query Params:**
   - `res`: `orig` (default) o `thumb`
 - **Success Response:**
   - **Code:** 200 OK
   - **Content-Type:** `image/jpeg`
-
-### Obtener URLs de Imagen
-
-Devuelve las rutas absolutas donde se puede acceder a la imagen y su thumbnail (resolución miniatura).
-
-- **URL:** `/db/imagenes/:filename/urls/`
-- **Method:** `GET`
-- **Success Response:**
-  - **Code:** 200 OK
-  - **Content:**
-    ```json
-    {
-      "image_name": "DSC_0001.JPG",
-      "original_url": "http://localhost:8000/api/db/imagenes/DSC_0001.JPG/?res=orig",
-      "thumbnail_url": "http://localhost:8000/api/db/imagenes/DSC_0001.JPG/?res=thumb",
-      "cloud_url": null
-    }
-    ```
 
 ---
 

@@ -63,20 +63,13 @@ Accept: application/json
 
 ---
 
-### 6. Obtener URLs de una imagen específica
-# Cambia "imagen_1.JPG" por un nombre que sepas que existe en la BD
-GET {{baseUrl}}/db/imagenes/imagen_1.JPG/urls/
-Accept: application/json
+### 6. Ver o descargar la imagen (Resolución Original)
+GET {{baseUrl}}/images/imagen_1.JPG/?res=orig
 
 ---
 
-### 7. Ver o descargar la imagen (Resolución Original)
-GET {{baseUrl}}/db/imagenes/imagen_1.JPG/?res=orig
-
----
-
-### 8. Ver o descargar el Thumbnail de la imagen
-GET {{baseUrl}}/db/imagenes/imagen_1.JPG/?res=thumb
+### 7. Ver o descargar el Thumbnail de la imagen
+GET {{baseUrl}}/images/imagen_1.JPG/?res=thumb
 
 ---
 

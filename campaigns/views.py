@@ -205,7 +205,7 @@ def campaign_detail_view(request, campaign_id):
             for d in img.detections.all()
         ]
 
-        base_img_url = request.build_absolute_uri(f'/api/db/imagenes/{img.filename}/')
+        base_img_url = request.build_absolute_uri(f'/api/images/{img.filename}/')
         feature = {
             "type": "Feature",
             "geometry": {
@@ -240,7 +240,7 @@ def campaign_detail_view(request, campaign_id):
 
 
 # ---------------------------------------------------------------------------
-# GET /api/db/imagenes/<filename>/
+# GET /api/images/<filename>/
 # ---------------------------------------------------------------------------
 
 @api_view(['GET'])
@@ -284,28 +284,6 @@ def serve_image_view(request, filename):
         return HttpResponseRedirect(img_obj.file_url)
 
     raise Http404("Imagen no encontrada ni en local ni en Supabase Storage")
-
-
-# ---------------------------------------------------------------------------
-# GET /api/db/imagenes/<filename>/urls/
-# ---------------------------------------------------------------------------
-
-@api_view(['GET'])
-def image_urls_view(request, filename):
-    """
-    Devuelve un JSON con las URLs de resolución original y thumbnail.
-    """
-    img = CampaignImage.objects.filter(filename=filename).first()
-    supabase_url = img.file_url if img and img.file_url and 'supabase.co' in img.file_url else None
-    thumb_url = supabase_url.replace('/images/', '/images/thumbs/') if supabase_url else None
-
-    base_url = request.build_absolute_uri(f'/api/db/imagenes/{filename}/')
-    return Response({
-        "image_name": filename,
-        "original_url": supabase_url or f"{base_url}?res=orig",
-        "thumbnail_url": thumb_url or f"{base_url}?res=thumb",
-        "cloud_url": supabase_url
-    })
 
 
 # ---------------------------------------------------------------------------
