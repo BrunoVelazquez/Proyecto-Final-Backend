@@ -70,7 +70,7 @@ class CampaignListView(APIView):
 
         title       = request.POST.get('title', '').strip() or 'Nueva Campaña'
         description = request.POST.get('description', '')
-        date        = request.POST.get('date') or None
+        date        = request.POST.get('date') or timezone.now()
         model_used  = request.POST.get('model_used', 'yolov8')
         gps_log     = request.FILES.get('gps_log')
 
@@ -125,6 +125,7 @@ class CampaignListView(APIView):
                     latitude=tp['latitude']   if tp else None,
                     longitude=tp['longitude'] if tp else None,
                     altitude=tp['altitude']   if tp else None,
+                    accuracy=tp['accuracy']   if tp else None,
                     captured_timestamp=tp['timestamp'] if tp and tp.get('timestamp') else None,
                     detections_summary=summary,
                 )
@@ -224,19 +225,18 @@ def campaign_detail_view(request, campaign_id):
                 "image_name": img.filename,
                 "file_url": f"{base_img_url}?res=orig",
                 "thumbnail_url": f"{base_img_url}?res=thumb",
-                "cloud_url": img.file_url,
                 "total_detections": len(dets),
                 "model_name": campaign.model_used,
-                "detections": dets,
                 "summary": img.detections_summary,
                 "gps": {
                     "latitude": img.latitude,
                     "longitude": img.longitude,
                     "altitude": img.altitude,
-                    "accuracy": 2.6,
+                    "accuracy": img.accuracy,
                     "timestamp": img.captured_timestamp.strftime('%Y-%m-%d %H:%M:%S') if img.captured_timestamp else None
                 },
-                "gps_matched": True
+                "gps_matched": True,
+                "detections": dets
             }
         }
         features.append(feature)

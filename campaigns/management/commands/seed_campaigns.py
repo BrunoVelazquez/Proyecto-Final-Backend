@@ -16,7 +16,7 @@ class Command(BaseCommand):
                 'status': 'completed',
                 'date': '2023-10-04',
                 'date_uploaded': '2026-01-01',
-                'model_used': 'best.pt'
+                'model_used': 'yolov8'
             }
         )
 
@@ -53,6 +53,7 @@ class Command(BaseCommand):
                     'longitude': coords[0] if len(coords) > 0 else gps_info.get('longitude'),
                     'latitude': coords[1] if len(coords) > 1 else gps_info.get('latitude'),
                     'altitude': gps_info.get('altitude'),
+                    'accuracy': gps_info.get('accuracy'),
                     'captured_timestamp': ts,
                     'detections_summary': props.get('summary', {})
                 }
