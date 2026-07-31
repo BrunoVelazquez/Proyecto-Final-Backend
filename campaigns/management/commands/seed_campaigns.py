@@ -49,7 +49,7 @@ class Command(BaseCommand):
                 campaign=campaign,
                 filename=img_name,
                 defaults={
-                    'file_url': f'/api//images/{img_name}/',
+                    'file_url': f'/api/images/{img_name}/',
                     'longitude': coords[0] if len(coords) > 0 else gps_info.get('longitude'),
                     'latitude': coords[1] if len(coords) > 1 else gps_info.get('latitude'),
                     'altitude': gps_info.get('altitude'),
