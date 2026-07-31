@@ -125,7 +125,8 @@ class CampaignListView(APIView):
                     latitude=tp['latitude']   if tp else None,
                     longitude=tp['longitude'] if tp else None,
                     altitude=tp['altitude']   if tp else None,
-                    accuracy=tp['accuracy']   if tp else None,
+                    accuracy=tp.get('accuracy') if tp else None,
+                    gps_matched=tp.get('gps_matched', False) if tp else False,
                     captured_timestamp=tp['timestamp'] if tp and tp.get('timestamp') else None,
                     detections_summary=summary,
                 )
@@ -155,7 +156,7 @@ class CampaignListView(APIView):
                         'detections':       [d.to_dict() for d in r['detections']],
                         'summary':          summary,
                         'gps':              tp,
-                        'gps_matched':      tp is not None,
+                        'gps_matched':      tp.get('gps_matched', False) if tp else False,
                     },
                 })
 
@@ -235,7 +236,7 @@ def campaign_detail_view(request, campaign_id):
                     "accuracy": img.accuracy,
                     "timestamp": img.captured_timestamp.strftime('%Y-%m-%d %H:%M:%S') if img.captured_timestamp else None
                 },
-                "gps_matched": True,
+                "gps_matched": img.gps_matched,
                 "detections": dets
             }
         }

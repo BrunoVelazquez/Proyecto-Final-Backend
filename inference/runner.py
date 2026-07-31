@@ -62,6 +62,7 @@ def get_track_point(img_path: str, gps_log_path: Optional[str]) -> Optional[dict
                     'altitude':  float(row['altitude(m)']) if 'altitude(m)' in row else None,
                     'accuracy':  float(row['accuracy(m)']) if 'accuracy(m)' in row else None,
                     'timestamp': str(row['date time']),
+                    'gps_matched': True,
                 }
         except Exception:
             pass  # LCI no disponible o sin match → continúa con EXIF
@@ -89,6 +90,7 @@ def get_track_point(img_path: str, gps_log_path: Optional[str]) -> Optional[dict
                         return {
                             'latitude': lat, 'longitude': lon,
                             'altitude': None, 'accuracy': None, 'timestamp': None,
+                            'gps_matched': False,
                         }
     except Exception:
         pass

@@ -20,6 +20,7 @@ class CampaignImage(models.Model):
     longitude = models.FloatField(null=True, blank=True)
     altitude = models.FloatField(null=True, blank=True)
     accuracy = models.FloatField(null=True, blank=True)
+    gps_matched = models.BooleanField(default=False)
     captured_timestamp = models.DateTimeField(null=True, blank=True)
     detections_summary = models.JSONField(default=dict, blank=True)
 
