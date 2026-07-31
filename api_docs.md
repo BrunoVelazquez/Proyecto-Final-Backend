@@ -4,6 +4,47 @@ Base URL: `/api/`
 
 ---
 
+## 0. Autenticación y Login
+
+Todos los endpoints (excepto el login y los endpoints públicos) requieren autenticación mediante un **Token JWT** firmado. El token debe enviarse en los headers HTTP de la siguiente manera:
+
+`Authorization: Bearer <token>`
+
+Si no se envía un token válido, la API devolverá un error `401 Unauthorized`.
+
+### Iniciar Sesión
+
+Recibe credenciales y devuelve el token JWT del usuario.
+
+- **URL:** `/login/`
+- **Method:** `POST`
+- **Headers:** `Content-Type: application/json`
+- **Body:**
+  ```json
+  {
+      "mail": "brunovelazquez327@gmail.com",
+      "password": "mypassword"
+  }
+  ```
+- **Success Response:**
+  - **Code:** 200 OK
+  - **Content:**
+    ```json
+    {
+      "token": "eyJhbGciOiJIUzI1NiIsInR5c...",
+      "user": {
+        "id": 1,
+        "nombre": "Bruno Velazquez",
+        "mail": "brunovelazquez327@gmail.com"
+      }
+    }
+    ```
+- **Error Responses:**
+  - **Code:** 401 Unauthorized — credenciales inválidas.
+  - **Code:** 400 Bad Request — faltan parámetros.
+
+---
+
 ## 0. Hello World
 
 - **URL:** `/hello`

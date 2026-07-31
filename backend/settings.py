@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'rest_framework',
     'campaigns',
+    'users',
 ]
 
 MIDDLEWARE = [
@@ -115,9 +116,13 @@ USE_TZ = True
 STATIC_URL = 'static/'
 
 # Django REST Framework
-# Sin autenticación ni permisos, ya que este proyecto no usa django.contrib.auth
+# Configuramos nuestra autenticación JWT personalizada y bloqueamos todas las rutas por defecto.
 REST_FRAMEWORK = {
-    'DEFAULT_AUTHENTICATION_CLASSES': [],
-    'DEFAULT_PERMISSION_CLASSES': [],
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'users.authentication.CustomJWTAuthentication',
+    ],
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.IsAuthenticated',
+    ],
     'UNAUTHENTICATED_USER': None,
 }

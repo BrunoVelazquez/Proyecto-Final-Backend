@@ -1,20 +1,30 @@
-@baseUrl = http://localhost:8000/api
+@hostname={{$dotenv hostname}}
+@token={{$dotenv token}}
+
+POST {{hostname}}/auth/login/
+Content-Type: application/json
+
+{
+    "mail": "brunovelazquez327@gmail.com",
+    "password": "admin123"
+}
 
 ### 1. Test Básico - Hello World
-GET {{baseUrl}}/hello
+GET {{hostname}}/hello
 Accept: application/json
-
----
+Authorization: Bearer {{token}}
 
 ### 2. Obtener todas las campañas
-GET {{baseUrl}}/campaigns/
+GET {{hostname}}/campaigns/
 Accept: application/json
+Authorization: Bearer {{token}}
 
 ---
 
 ### 3. Crear una nueva campaña (solo metadata, sin imágenes)
-POST {{baseUrl}}/campaigns/
+POST {{hostname}}/campaigns/
 Content-Type: application/json
+Authorization: Bearer {{token}}
 
 {
     "title": "Censo de Prueba JSON",
@@ -23,12 +33,11 @@ Content-Type: application/json
     "model_used": "yolov8"
 }
 
----
-
 ### 4. Analizar imágenes y crear campaña (Subida de archivos)
 # Nota: Para probar subida de archivos (multipart/form-data) en este archivo .http,
 # necesitas proveer la ruta real en tu PC hacia los archivos en los campos correspondientes.
-POST {{baseUrl}}/campaigns/
+POST {{hostname}}/campaigns/
+Authorization: Bearer {{token}}
 Content-Type: multipart/form-data; boundary=----WebKitFormBoundary7MA4YWxkTrZu0gW
 
 ------WebKitFormBoundary7MA4YWxkTrZu0gW
@@ -51,37 +60,65 @@ yolov8
 Content-Disposition: form-data; name="imagenes"; filename="prueba1.jpg"
 Content-Type: image/jpeg
 
-< ./data/images/imagen_1.JPG
+< ./data/images/imagen_41.JPG
 ------WebKitFormBoundary7MA4YWxkTrZu0gW--
-
----
 
 ### 5. Obtener el GeoJSON de una campaña específica
 # Asegurate de que el ID (ej: 1) corresponda a una campaña existente en tu DB
-GET {{baseUrl}}/campaigns/1/
+GET {{hostname}}/campaigns/1/
 Accept: application/json
+Authorization: Bearer {{token}}
 
+{
+  "id": 1
+}
 ---
 
 ### 6. Ver o descargar la imagen (Resolución Original)
-GET {{baseUrl}}/images/imagen_1.JPG/?res=orig
+GET {{hostname}}/images/imagen_1.JPG/?res=orig
+Authorization: Bearer {{token}}
 
 ---
 
 ### 7. Ver o descargar el Thumbnail de la imagen
-GET {{baseUrl}}/images/imagen_1.JPG/?res=thumb
+GET {{hostname}}/images/imagen_1.JPG/?res=thumb
+Authorization: Bearer {{token}}
+
+---
+
+### 8. Actualizar ubicación de imagen (Usando image_id)
+# Reemplazar el "1" en la URL por un image_id válido devuelto en el GeoJSON
+PUT {{hostname}}/images/1/location/
+Content-Type: application/json
+
+{
+  "latitude": -42.12345,
+  "longitude": -64.98765
+}
+
+---
+
+### 9. Reemplazo masivo de detecciones (Usando image_id)
+# Reemplazar el "1" en la URL por un image_id válido devuelto en el GeoJSON
+PUT {{hostname}}/images/1/detections/
+Content-Type: application/json
+
+[
+  {"category": "Lobo", "score": 1.0, "bbox": [15, 30, 40, 50]}
+]
 
 ---
 
 ### 9. Proxy Overpass API (Test GET)
 # Busca nodos en un bounding box pequeño (ejemplo de la costa de Península Valdés)
-GET {{baseUrl}}/overpass/?data=[out:json];node(42.2,-64.3,42.3,-64.2);out%205;
+GET {{hostname}}/overpass/?data=[out:json];node(42.2,-64.3,42.3,-64.2);out%205;
 Accept: application/json
+Authorization: Bearer {{token}}
 
 ---
 
 ### 10. Proxy Overpass API (Test POST)
-POST {{baseUrl}}/overpass/
+POST {{hostname}}/overpass/
 Content-Type: application/x-www-form-urlencoded
 
 data=[out:json];node(42.2,-64.3,42.3,-64.2);out 5;

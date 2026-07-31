@@ -1,6 +1,7 @@
 from django.db import models
 
 class Campaign(models.Model):
+    user = models.ForeignKey('users.User', on_delete=models.CASCADE, default=1, related_name='campaigns')
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True, null=True)
     status = models.CharField(max_length=50, default='completed') # pending, processing, completed
