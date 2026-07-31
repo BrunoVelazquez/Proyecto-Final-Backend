@@ -81,6 +81,7 @@ class YOLOv8SAHIAdapter(BaseModelAdapter):
 
         detections = [
             Detection(
+                class_id=pred.category.id,
                 category=pred.category.name,
                 score=pred.score.value,
                 bbox=pred.bbox.to_xyxy(),

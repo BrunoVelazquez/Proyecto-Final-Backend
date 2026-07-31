@@ -9,7 +9,8 @@ from django.conf import settings
 from django.http import HttpResponse, HttpResponseRedirect, Http404
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -47,10 +48,12 @@ class CampaignListView(APIView):
         model_used  – str                    (optional, default: "yolov8")
         gps_log     – archivo TXT/CSV GPS    (optional)
     """
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         campaigns = (
             Campaign.objects
+            .filter(user=request.user)
             .prefetch_related('images')
             .order_by('-date', 'title')
         )
@@ -73,6 +76,7 @@ class CampaignListView(APIView):
 
         # Crear campaña con estado 'processing'
         campaign = Campaign.objects.create(
+            user=request.user,
             title=title,
             description=description,
             date=date,
@@ -128,7 +132,7 @@ class CampaignListView(APIView):
                 Detection.objects.bulk_create([
                     Detection(
                         campaign_image=cam_img,
-                        class_id=0,
+                        class_id=d.class_id,
                         class_name=d.category,
                         score=d.score,
                         bbox=d.bbox,
@@ -178,13 +182,14 @@ class CampaignListView(APIView):
 # ---------------------------------------------------------------------------
 
 @api_view(['GET'])
+@permission_classes([IsAuthenticated])
 def campaign_detail_view(request, campaign_id):
     """
     Devuelve las detecciones de una campaña estructuradas como GeoJSON FeatureCollection,
     compatible con Leaflet/OpenStreetMap.
     Devuelve 404 si la campaña no existe.
     """
-    campaign = Campaign.objects.filter(id=campaign_id).first()
+    campaign = Campaign.objects.filter(id=campaign_id, user=request.user).first()
     if not campaign:
         return Response({'error': f'Campaña {campaign_id} no encontrada.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -199,6 +204,7 @@ def campaign_detail_view(request, campaign_id):
         dets = [
             {
                 "id": d.id,
+                "class_id": d.class_id,
                 "category": d.class_name,
                 "score": d.score,
                 "bbox": d.bbox

@@ -12,13 +12,14 @@ from typing import Any, List
 @dataclass
 class Detection:
     """Una detección individual devuelta por cualquier adaptador."""
-
+    class_id: int
     category: str
     score: float
     bbox: List[float]   # [x1, y1, x2, y2]
 
     def to_dict(self) -> dict:
         return {
+            "class_id": self.class_id,
             "category": self.category,
             "score": round(float(self.score), 3),
             "bbox": [float(v) for v in self.bbox],

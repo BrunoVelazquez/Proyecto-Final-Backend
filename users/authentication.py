@@ -10,7 +10,7 @@ JWT_SECRET = settings.SECRET_KEY
 # Algoritmo de encriptación
 JWT_ALGORITHM = 'HS256'
 # Tiempo de expiración del token (ej: 7 días)
-JWT_EXP_DAYS = 7
+JWT_EXP_DAYS = 1
 
 def generate_jwt_token(user):
     """
