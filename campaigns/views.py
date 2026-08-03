@@ -253,15 +253,21 @@ def campaign_detail_view(request, campaign_id):
 # ---------------------------------------------------------------------------
 
 @api_view(['GET'])
+@permission_classes([IsAuthenticated])
 def serve_image_view(request, filename):
     """
     Sirve la imagen desde data/images/ o desde Supabase Storage si no está en local.
     Genera thumbnails al vuelo en memoria cuando se pide ?res=thumb.
     """
+    # 1. Validar que la imagen exista y le pertenezca al usuario autenticado
+    img_obj = CampaignImage.objects.filter(filename=filename, campaign__user=request.user).first()
+    if not img_obj:
+        raise Http404("Imagen no encontrada o no tienes permisos para verla.")
+
     res = request.GET.get('res', 'orig')
     image_path = os.path.join(settings.BASE_DIR, 'data', 'images', filename)
 
-    # 1. Si existe localmente
+    # 2. Si existe localmente
     if os.path.exists(image_path):
         if res == 'thumb':
             try:
@@ -275,9 +281,8 @@ def serve_image_view(request, filename):
         with open(image_path, 'rb') as f:
             return HttpResponse(f.read(), content_type='image/jpeg')
 
-    # 2. Si no existe en local, buscar en Supabase Storage
-    img_obj = CampaignImage.objects.filter(filename=filename).first()
-    if img_obj and img_obj.file_url:
+    # 3. Si no existe en local, buscar en Supabase Storage
+    if img_obj.file_url:
         if res == 'thumb':
             try:
                 req = urllib.request.urlopen(img_obj.file_url)
