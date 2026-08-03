@@ -111,12 +111,14 @@ class CampaignListView(APIView):
 
             # Persistir resultados en la base de datos
             geojson_features = []
+            total_campaign_summary = {}
             for r in results:
                 tp = r['track_point']
 
                 summary = {}
                 for d in r['detections']:
                     summary[d.category] = summary.get(d.category, 0) + 1
+                    total_campaign_summary[d.category] = total_campaign_summary.get(d.category, 0) + 1
 
                 cam_img = CampaignImage.objects.create(
                     campaign=campaign,
@@ -162,6 +164,15 @@ class CampaignListView(APIView):
 
             campaign.status = 'completed'
             campaign.save()
+
+            # Enviar mail de notificacion
+            from .services import MailSender
+            MailSender.send_campaign_completed_email(
+                user=request.user,
+                campaign=campaign,
+                total_images=len(results),
+                summary_data=total_campaign_summary
+            )
 
         except Exception as exc:
             campaign.status = 'error'
