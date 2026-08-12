@@ -2378,7 +2378,7 @@
           "accuracy": 2.0,
           "timestamp": "2023-10-04 17:44:11"
         },
-        "gps_matched": true
+        "gps_matched": false
       }
     },
     {

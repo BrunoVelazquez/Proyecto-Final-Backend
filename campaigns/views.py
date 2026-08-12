@@ -1,22 +1,101 @@
 import os
 import tempfile
 import urllib.request
+import threading
+import shutil
+import traceback
 from io import BytesIO
 from pathlib import Path
-
+from django.contrib.auth import get_user_model
 from PIL import Image
 from django.conf import settings
 from django.http import HttpResponse, HttpResponseRedirect, Http404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Campaign, CampaignImage, Detection
 from .serializers import CampaignSerializer, CampaignCreateSerializer
 from inference import run_campaign
+from users.models import User as CustomUser
+
+
+def process_campaign_background(campaign_id, tmpdir_path, gps_log_path, img_paths, user_id):
+    """
+    Proceso pesado de inferencia de ML que corre en segundo plano usando threading.
+    """
+    try:
+        campaign = Campaign.objects.get(id=campaign_id)
+        user = CustomUser.objects.get(id=user_id)
+        
+        # Delegar inferencia al módulo ML
+        results = run_campaign(img_paths, gps_log_path)
+
+        # Persistir resultados en la base de datos
+        geojson_features = []
+        total_campaign_summary = {}
+        for r in results:
+            tp = r['track_point']
+
+            summary = {}
+            for d in r['detections']:
+                summary[d.category] = summary.get(d.category, 0) + 1
+                total_campaign_summary[d.category] = total_campaign_summary.get(d.category, 0) + 1
+
+            cam_img = CampaignImage.objects.create(
+                campaign=campaign,
+                filename=r['image_name'],
+                file_url='',
+                latitude=tp['latitude']   if tp else None,
+                longitude=tp['longitude'] if tp else None,
+                altitude=tp['altitude']   if tp else None,
+                accuracy=tp.get('accuracy') if tp else None,
+                gps_matched=tp.get('gps_matched', False) if tp else False,
+                captured_timestamp=tp['timestamp'] if tp and tp.get('timestamp') else None,
+                detections_summary=summary,
+            )
+
+            Detection.objects.bulk_create([
+                Detection(
+                    campaign_image=cam_img,
+                    class_id=d.class_id,
+                    class_name=d.category,
+                    score=d.score,
+                    bbox=d.bbox,
+                )
+                for d in r['detections']
+            ])
+
+        campaign.status = 'completed'
+        campaign.save()
+
+        # Enviar mail de notificacion
+        from .services import MailSender
+        MailSender.send_campaign_completed_email(
+            user=user,
+            campaign=campaign,
+            total_images=len(results),
+            summary_data=total_campaign_summary
+        )
+
+    except Exception as exc:
+        print(f"Error procesando campaña {campaign_id}: {exc}")
+        traceback.print_exc()
+        try:
+            campaign = Campaign.objects.get(id=campaign_id)
+            campaign.status = 'error'
+            campaign.save()
+        except:
+            pass
+    finally:
+        # Limpiar directorio temporal una vez terminado (o fallado) el proceso
+        try:
+            shutil.rmtree(tmpdir_path)
+        except Exception as e:
+            print(f"Error borrando directorio temporal {tmpdir_path}: {e}")
 
 
 # ---------------------------------------------------------------------------
@@ -26,6 +105,124 @@ from inference import run_campaign
 @api_view(['GET'])
 def hello(request):
     return Response({"message": "Hello world!"})
+
+import json
+
+def mock_process_campaign_background(campaign_id, user_id):
+    """
+    Simula el procesamiento de ML usando los datos estáticos de seed_user_3.json.
+    """
+    import time
+    time.sleep(2) # Simular carga
+    try:
+        campaign = Campaign.objects.get(id=campaign_id)
+        user = CustomUser.objects.get(id=user_id)
+        
+        seed_path = settings.BASE_DIR / 'seed_user_3.json'
+        with open(seed_path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+            
+        total_campaign_summary = {}
+        for feature in data.get('features', []):
+            props = feature.get('properties', {})
+            geom = feature.get('geometry', {})
+            coords = geom.get('coordinates', [None, None]) if geom else [None, None]
+            
+            summary = {}
+            for d in props.get('detections', []):
+                cat = d.get('category')
+                summary[cat] = summary.get(cat, 0) + 1
+                total_campaign_summary[cat] = total_campaign_summary.get(cat, 0) + 1
+                
+            filename = props.get('image_name', 'mock.jpg')
+            cam_img = CampaignImage.objects.create(
+                campaign=campaign,
+                filename=filename,
+                file_url=f"/api/images/{filename}/",
+                latitude=coords[1] if len(coords) > 1 else None,
+                longitude=coords[0] if len(coords) > 0 else None,
+                altitude=None,
+                accuracy=None,
+                gps_matched=props.get('gps_matched', True if geom else False),
+                captured_timestamp=None,
+                detections_summary=summary,
+            )
+            
+            Detection.objects.bulk_create([
+                Detection(
+                    campaign_image=cam_img,
+                    class_id=d.get('class_id', 0),
+                    class_name=d.get('category', 'unknown'),
+                    score=d.get('score', 1.0),
+                    bbox=d.get('bbox', []),
+                )
+                for d in props.get('detections', [])
+            ])
+            
+        campaign.status = 'completed'
+        campaign.save()
+
+        # Enviar mail de notificacion
+        from .services import MailSender
+        MailSender.send_campaign_completed_email(
+            user=user,
+            campaign=campaign,
+            total_images=len(data.get('features', [])),
+            summary_data=total_campaign_summary
+        )
+        
+    except Exception as exc:
+        print(f"Error procesando mock: {exc}")
+        traceback.print_exc()
+        try:
+            campaign = Campaign.objects.get(id=campaign_id)
+            campaign.status = 'error'
+            campaign.save()
+        except:
+            pass
+
+class MockCampaignListView(APIView):
+    """
+    POST /api/campaigns/mock/
+    Simula la subida y procesamiento de imágenes, forzando el usuario de prueba 
+    y usando los datos de seed_user_3.json sin correr ML.
+    """
+    permission_classes = [] # Permitimos sin token para pruebas fáciles
+
+    def post(self, request):
+        # Forzar al usuario Bruno Velazquez
+        user = CustomUser.objects.filter(mail='brunovelazquez327@gmail.com').first()
+        if not user:
+            return Response({'error': 'El usuario brunovelazquez327@gmail.com no existe.'}, status=404)
+            
+        title = request.POST.get('title', 'Campaña Mock (Desde JSON)')
+        description = request.POST.get('description', 'Campaña de prueba generada a partir de seed_user_3.json')
+        
+        campaign = Campaign.objects.create(
+            user=user,
+            title=title,
+            description=description,
+            date=timezone.now(),
+            date_uploaded=timezone.now(),
+            model_used='mock-json',
+            status='processing',
+        )
+        
+        # Lanzar en segundo plano
+        thread = threading.Thread(
+            target=mock_process_campaign_background,
+            args=(campaign.id, user.id)
+        )
+        thread.start()
+        
+        return Response({
+            'campaign': {
+                'id':          campaign.id,
+                'title':       campaign.title,
+                'status':      campaign.status,
+            },
+            'message': 'Campaña mock iniciada. Recibirás el correo en breve.',
+        }, status=status.HTTP_202_ACCEPTED)
 
 
 # ---------------------------------------------------------------------------
@@ -86,93 +283,33 @@ class CampaignListView(APIView):
         )
 
         try:
-            with tempfile.TemporaryDirectory() as tmpdir:
-                tmp = Path(tmpdir)
+            # Crear directorio temporal que borraremos cuando termine el hilo
+            tmpdir_path = tempfile.mkdtemp()
+            tmp = Path(tmpdir_path)
 
-                # Guardar GPS log si se adjuntó
-                gps_log_path = None
-                if gps_log:
-                    gps_log_path = str(tmp / gps_log.name)
-                    with open(gps_log_path, 'wb') as f:
-                        for chunk in gps_log.chunks():
-                            f.write(chunk)
+            # Guardar GPS log si se adjuntó
+            gps_log_path = None
+            if gps_log:
+                gps_log_path = str(tmp / gps_log.name)
+                with open(gps_log_path, 'wb') as f:
+                    for chunk in gps_log.chunks():
+                        f.write(chunk)
 
-                # Guardar imágenes temporalmente
-                img_paths = []
-                for upload in imagenes:
-                    p = tmp / upload.name
-                    with open(p, 'wb') as f:
-                        for chunk in upload.chunks():
-                            f.write(chunk)
-                    img_paths.append(str(p))
+            # Guardar imágenes temporalmente
+            img_paths = []
+            for upload in imagenes:
+                p = tmp / upload.name
+                with open(p, 'wb') as f:
+                    for chunk in upload.chunks():
+                        f.write(chunk)
+                img_paths.append(str(p))
 
-                # Delegar inferencia al módulo ML
-                results = run_campaign(img_paths, gps_log_path)
-
-            # Persistir resultados en la base de datos
-            geojson_features = []
-            total_campaign_summary = {}
-            for r in results:
-                tp = r['track_point']
-
-                summary = {}
-                for d in r['detections']:
-                    summary[d.category] = summary.get(d.category, 0) + 1
-                    total_campaign_summary[d.category] = total_campaign_summary.get(d.category, 0) + 1
-
-                cam_img = CampaignImage.objects.create(
-                    campaign=campaign,
-                    filename=r['image_name'],
-                    file_url='',
-                    latitude=tp['latitude']   if tp else None,
-                    longitude=tp['longitude'] if tp else None,
-                    altitude=tp['altitude']   if tp else None,
-                    accuracy=tp.get('accuracy') if tp else None,
-                    gps_matched=tp.get('gps_matched', False) if tp else False,
-                    captured_timestamp=tp['timestamp'] if tp and tp.get('timestamp') else None,
-                    detections_summary=summary,
-                )
-
-                Detection.objects.bulk_create([
-                    Detection(
-                        campaign_image=cam_img,
-                        class_id=d.class_id,
-                        class_name=d.category,
-                        score=d.score,
-                        bbox=d.bbox,
-                    )
-                    for d in r['detections']
-                ])
-
-                geojson_features.append({
-                    'type': 'Feature',
-                    'geometry': {
-                        'type': 'Point',
-                        'coordinates': [tp['longitude'], tp['latitude']]
-                    } if tp else None,
-                    'properties': {
-                        'image_id':         cam_img.id,
-                        'image_name':       r['image_name'],
-                        'total_detections': r['total_detections'],
-                        'model_name':       r['model_name'],
-                        'detections':       [d.to_dict() for d in r['detections']],
-                        'summary':          summary,
-                        'gps':              tp,
-                        'gps_matched':      tp.get('gps_matched', False) if tp else False,
-                    },
-                })
-
-            campaign.status = 'completed'
-            campaign.save()
-
-            # Enviar mail de notificacion
-            from .services import MailSender
-            MailSender.send_campaign_completed_email(
-                user=request.user,
-                campaign=campaign,
-                total_images=len(results),
-                summary_data=total_campaign_summary
+            # Lanzar proceso en segundo plano
+            thread = threading.Thread(
+                target=process_campaign_background,
+                args=(campaign.id, tmpdir_path, gps_log_path, img_paths, request.user.id)
             )
+            thread.start()
 
         except Exception as exc:
             campaign.status = 'error'
@@ -184,10 +321,10 @@ class CampaignListView(APIView):
                 'id':          campaign.id,
                 'title':       campaign.title,
                 'status':      campaign.status,
-                'image_count': len(results),
+                'image_count': len(imagenes),
             },
-            'geojson': {'type': 'FeatureCollection', 'features': geojson_features},
-        }, status=status.HTTP_201_CREATED)
+            'message': 'La campaña está siendo procesada en segundo plano.',
+        }, status=status.HTTP_202_ACCEPTED)
 
 
 # ---------------------------------------------------------------------------
@@ -264,16 +401,18 @@ def campaign_detail_view(request, campaign_id):
 # ---------------------------------------------------------------------------
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def serve_image_view(request, filename):
     """
     Sirve la imagen desde data/images/ o desde Supabase Storage si no está en local.
     Genera thumbnails al vuelo en memoria cuando se pide ?res=thumb.
     """
-    # 1. Validar que la imagen exista y le pertenezca al usuario autenticado
-    img_obj = CampaignImage.objects.filter(filename=filename, campaign__user=request.user).first()
+    # 1. Validar que la imagen exista
+    # Nota: Quitamos la validación de usuario (campaign__user=request.user) para permitir
+    # que las etiquetas <img> (sin token) puedan cargar la imagen (es un compromiso común en prototipos).
+    img_obj = CampaignImage.objects.filter(filename=filename).first()
     if not img_obj:
-        raise Http404("Imagen no encontrada o no tienes permisos para verla.")
+        raise Http404("Imagen no encontrada.")
 
     res = request.GET.get('res', 'orig')
     image_path = os.path.join(settings.BASE_DIR, 'data', 'images', filename)

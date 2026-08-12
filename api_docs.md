@@ -91,8 +91,7 @@ Obtiene todas las campañas ordenadas por fecha descendente.
 
 ### Crear Campaña + Analizar Imágenes
 
-Crea una campaña, procesa las imágenes con el modelo de Machine Learning, busca
-geolocalización (via GPS log o EXIF) y devuelve los resultados consolidados en GeoJSON.
+Crea una campaña y delega el procesamiento de las imágenes con el modelo de Machine Learning a un proceso en segundo plano. La API responde inmediatamente indicando que la campaña está en estado `processing`. Al finalizar, se envía un correo electrónico al usuario y el estado cambia a `completed`.
 
 - **URL:** `/campaigns/`
 - **Method:** `POST`
@@ -105,39 +104,48 @@ geolocalización (via GPS log o EXIF) y devuelve los resultados consolidados en 
   - `model_used`: string (Optional, default: `"yolov8"`)
   - `gps_log`: Archivo TXT/CSV de trazas de vuelo (Optional)
 - **Success Response:**
-  - **Code:** 201 Created
+  - **Code:** 202 Accepted
   - **Content:**
     ```json
     {
       "campaign": {
         "id": 3,
         "title": "Nueva Campaña",
-        "status": "completed",
+        "status": "processing",
         "image_count": 2
       },
-      "geojson": {
-        "type": "FeatureCollection",
-        "features": [
-          {
-            "type": "Feature",
-            "geometry": { "type": "Point", "coordinates": [-64.29, -42.21] },
-            "properties": {
-              "image_name": "foto1.jpg",
-              "total_detections": 5,
-              "model_name": "best.pt",
-              "detections": ["..."],
-              "summary": { "lobo": 5 },
-              "gps": { "...": "..." },
-              "gps_matched": true
-            }
-          }
-        ]
-      }
+      "message": "La campaña está siendo procesada en segundo plano."
     }
     ```
 - **Error Responses:**
   - **Code:** 400 Bad Request — no se enviaron imágenes
-  - **Code:** 500 Internal Server Error — fallo durante la inferencia ML
+  - **Code:** 500 Internal Server Error — fallo inesperado al iniciar el procesamiento
+
+---
+
+### Crear Campaña Mock (Pruebas)
+
+Simula la subida y procesamiento de imágenes, forzando la creación de la campaña a nombre del usuario de prueba (`brunovelazquez327@gmail.com`) y llenando la base de datos con los resultados pre-procesados estáticos (`seed_user_3.json`). Todo esto ocurre en segundo plano sin ejecutar el modelo ML real.
+Al finalizar, envía un correo de notificación.
+
+- **URL:** `/campaigns/mock/`
+- **Method:** `POST`
+- **Data Params (Form Data):**
+  - `title`: string (Optional, default: `"Campaña Mock (Desde JSON)"`)
+  - `description`: string (Optional)
+- **Success Response:**
+  - **Code:** 202 Accepted
+  - **Content:**
+    ```json
+    {
+      "campaign": {
+        "id": 4,
+        "title": "Campaña Mock (Desde JSON)",
+        "status": "processing"
+      },
+      "message": "Campaña mock iniciada. Recibirás el correo en breve."
+    }
+    ```
 
 ---
 

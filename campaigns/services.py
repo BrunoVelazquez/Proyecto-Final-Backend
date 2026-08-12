@@ -1,4 +1,5 @@
 import logging
+import time
 from django.core.mail import send_mail
 from django.conf import settings
 
@@ -20,7 +21,7 @@ class MailSender:
         
         summary_text = "\n".join(summary_lines) if summary_lines else "  No se detectaron objetos en esta campaña."
 
-        message = f"""Hola {user.first_name or user.email},
+        message = f"""Hola {user.nombre or user.mail},
 
 Tu campaña '{campaign.title}' ha terminado de procesarse.
 
@@ -42,11 +43,11 @@ http://localhost:5173/login
                 subject=subject,
                 message=message,
                 from_email=from_email,
-                recipient_list=[user.email],
+                recipient_list=[user.mail],
                 fail_silently=False,
             )
-            logger.info(f"Correo de finalización de campaña enviado exitosamente a {user.email}")
+            logger.info(f"Correo de finalización de campaña enviado exitosamente a {user.mail}")
             return True
         except Exception as e:
-            logger.error(f"Error al enviar correo a {user.email} para la campaña {campaign.id}: {e}")
+            logger.error(f"Error al enviar correo a {user.mail} para la campaña {campaign.id}: {e}")
             return False
