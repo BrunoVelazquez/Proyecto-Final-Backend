@@ -258,3 +258,198 @@ Proxy del lado del servidor para consultar la API de Overpass (OpenStreetMap) ev
 - **Success Response:**
   - **Code:** 200 OK
   - **Content:** Resultado original enviado por el servidor de Overpass (usualmente JSON estructurado).
+
+---
+
+## 4. Grupos de Investigación
+
+Todos los endpoints requieren `Authorization: Bearer <token>` salvo que se indique lo contrario.
+
+**Roles:**
+- **IP** (Investigador Principal): administra el GI, invita/quita miembros, gestiona campañas del GI.
+- **IA** (Investigador Asistente): CRUD de detecciones en imágenes de campañas del GI. **No puede** modificar ubicaciones.
+
+> Un mismo usuario puede ser IP en un GI e IA en otro (rol contextual).
+
+---
+
+### Listar Grupos del Usuario
+
+- **URL:** `/grupos/`
+- **Method:** `GET`
+- **Success Response:**
+  - **Code:** 200 OK
+  - **Content:**
+    ```json
+    {
+      "count": 1,
+      "grupos": [
+        {
+          "id": 1,
+          "nombre": "Grupo Ballenas 2024",
+          "descripcion": "...",
+          "created_at": "2026-08-24T18:00:00Z",
+          "member_count": 3,
+          "mi_rol": "IP"
+        }
+      ]
+    }
+    ```
+
+---
+
+### Crear Grupo
+
+- **URL:** `/grupos/`
+- **Method:** `POST`
+- **Body:** `{ "nombre": "Grupo Ballenas 2024", "descripcion": "Opcional" }`
+- **Success Response:**
+  - **Code:** 201 Created — devuelve el detalle completo. El creador queda como **IP** automáticamente.
+
+---
+
+### Detalle del Grupo
+
+- **URL:** `/grupos/:id/`
+- **Method:** `GET`
+- **Permiso:** Ser miembro del GI.
+- **Success Response:**
+  - **Code:** 200 OK
+  - **Content:**
+    ```json
+    {
+      "id": 1,
+      "nombre": "Grupo Ballenas 2024",
+      "descripcion": "...",
+      "created_by": { "id": 1, "nombre": "Bruno", "mail": "b@mail.com" },
+      "created_at": "...",
+      "campaign_count": 5,
+      "mi_rol": "IP",
+      "membresias": [
+        { "id": 1, "user": { "id": 1, "nombre": "Bruno", "mail": "..." }, "rol": "IP", "joined_at": "..." }
+      ]
+    }
+    ```
+
+---
+
+### Editar Grupo
+
+- **URL:** `/grupos/:id/`
+- **Method:** `PUT`
+- **Permiso:** IP del GI.
+- **Body:** `{ "nombre": "Nuevo nombre", "descripcion": "..." }`
+- **Success Response:** 200 OK — devuelve el detalle actualizado.
+
+---
+
+### Eliminar Grupo
+
+- **URL:** `/grupos/:id/`
+- **Method:** `DELETE`
+- **Permiso:** IP del GI.
+- **Behavior:** Las campañas del GI se desvinculan y pasan a ser campañas personales de sus respectivos creadores.
+- **Success Response:** 200 OK — `{ "message": "Grupo eliminado correctamente." }`
+
+---
+
+### Listar Miembros del Grupo
+
+- **URL:** `/grupos/:id/members/`
+- **Method:** `GET`
+- **Permiso:** Miembro del GI.
+- **Success Response:**
+  - **Code:** 200 OK
+  - **Content:**
+    ```json
+    {
+      "count": 2,
+      "members": [
+        { "id": 1, "user": { "id": 1, "nombre": "Bruno", "mail": "..." }, "rol": "IP", "joined_at": "..." },
+        { "id": 2, "user": { "id": 2, "nombre": "Ana", "mail": "..." }, "rol": "IA", "joined_at": "..." }
+      ]
+    }
+    ```
+
+---
+
+### Quitar Miembro del Grupo
+
+- **URL:** `/grupos/:id/members/:user_id/`
+- **Method:** `DELETE`
+- **Permiso:** IP del GI.
+- **Restricción:** No se puede quitar al último IP; debe eliminarse el grupo.
+- **Success Response:** 200 OK — `{ "message": "Miembro eliminado del grupo." }`
+- **Error Response:** 400 Bad Request — si es el último IP del grupo.
+
+---
+
+### Cambiar Rol de un Miembro
+
+- **URL:** `/grupos/:id/members/:user_id/`
+- **Method:** `PATCH`
+- **Permiso:** IP del GI.
+- **Body:** `{ "rol": "IA" }` *(valores válidos: `"IP"`, `"IA"`)*
+- **Restricción:** No se puede degradar al último IP.
+- **Success Response:** 200 OK — devuelve la membresía actualizada.
+
+---
+
+### Invitar Usuario al Grupo
+
+El IP selecciona el rol que tendrá el invitado (`"IP"` o `"IA"`).
+
+- **URL:** `/grupos/:id/invite/`
+- **Method:** `POST`
+- **Permiso:** IP del GI.
+- **Body:**
+  ```json
+  { "mail": "investigador@universidad.edu", "rol": "IA" }
+  ```
+- **Behavior:**
+  - Mail **ya registrado**: se agrega directamente → **201 Created**.
+  - Mail **no registrado**: se genera token y se envía e-mail → **202 Accepted**.
+- **Success Responses:**
+  - **Code:** 201 Created — `{ "message": "investigador@... fue agregado/a al grupo como IA." }`
+  - **Code:** 202 Accepted — `{ "message": "Invitación enviada a investigador@... como IA." }`
+- **Error Response:** 400 Bad Request — si el mail ya es miembro.
+
+---
+
+### Aceptar Invitación (vía link de mail)
+
+- **URL:** `/invitations/:token/accept/`
+- **Method:** `POST`
+- **Auth:** No requiere token JWT (endpoint público).
+- **Body (solo si el usuario NO está registrado):**
+  ```json
+  { "nombre": "Nuevo Investigador", "password": "mipassword123" }
+  ```
+- **Behavior:**
+  - Usuario ya tiene cuenta con ese mail: se lo agrega al GI (body vacío aceptado).
+  - No tiene cuenta: se registra con nombre + password y se lo agrega al GI.
+- **Success Response:**
+  - **Code:** 200 OK
+  - **Content:**
+    ```json
+    {
+      "message": "Bienvenido/a al grupo Grupo Ballenas 2024.",
+      "token": "eyJhbGci...",
+      "user": { "id": 5, "nombre": "Nuevo Investigador", "mail": "..." }
+    }
+    ```
+- **Error Responses:**
+  - **Code:** 404 Not Found — token inválido.
+  - **Code:** 410 Gone — invitación ya usada o expirada.
+  - **Code:** 400 Bad Request — faltan nombre o password para el registro.
+
+---
+
+### Listar Campañas de un Grupo
+
+- **URL:** `/campaigns/?grupo=:id`
+- **Method:** `GET`
+- **Permiso:** Ser miembro del GI.
+- **Note:** Sin el parámetro `?grupo`, devuelve solo las campañas **personales** del usuario (sin GI asignado).
+- **Success Response:** 200 OK — mismo formato que `/campaigns/` filtrado al GI indicado.
+- **Error Response:** 403 Forbidden — si no sos miembro del grupo.

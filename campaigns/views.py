@@ -20,7 +20,8 @@ from rest_framework.views import APIView
 from .models import Campaign, CampaignImage, Detection
 from .serializers import CampaignSerializer, CampaignCreateSerializer
 from inference import run_campaign
-from users.models import User as CustomUser
+from users.models import User as CustomUser, MembresiaGI
+from users.permissions import IsIPForImage, CanEditDetections
 
 
 def process_campaign_background(campaign_id, tmpdir_path, gps_log_path, img_paths, user_id):
@@ -248,12 +249,33 @@ class CampaignListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        campaigns = (
-            Campaign.objects
-            .filter(user=request.user)
-            .prefetch_related('images')
-            .order_by('-date', 'title')
-        )
+        grupo_id = request.query_params.get('grupo')
+
+        if grupo_id:
+            # Validar que el usuario sea miembro del GI
+            try:
+                grupo_id_int = int(grupo_id)
+            except ValueError:
+                return Response({'error': 'El parámetro grupo debe ser un entero.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            if not MembresiaGI.objects.filter(user=request.user, grupo_id=grupo_id_int).exists():
+                return Response({'error': 'No sos miembro de ese grupo.'}, status=status.HTTP_403_FORBIDDEN)
+
+            campaigns = (
+                Campaign.objects
+                .filter(grupo_id=grupo_id_int)
+                .prefetch_related('images')
+                .order_by('-date', 'title')
+            )
+        else:
+            # Campañas personales del usuario (sin GI asignado)
+            campaigns = (
+                Campaign.objects
+                .filter(user=request.user, grupo__isnull=True)
+                .prefetch_related('images')
+                .order_by('-date', 'title')
+            )
+
         serializer = CampaignSerializer(campaigns, many=True)
         return Response({'count': campaigns.count(), 'campaigns': serializer.data})
 
@@ -339,9 +361,17 @@ def campaign_detail_view(request, campaign_id):
     compatible con Leaflet/OpenStreetMap.
     Devuelve 404 si la campaña no existe.
     """
-    campaign = Campaign.objects.filter(id=campaign_id, user=request.user).first()
+    campaign = Campaign.objects.filter(id=campaign_id).first()
     if not campaign:
         return Response({'error': f'Campaña {campaign_id} no encontrada.'}, status=status.HTTP_404_NOT_FOUND)
+
+    # Validar permisos: dueño personal o miembro del GI
+    if campaign.grupo_id:
+        if not MembresiaGI.objects.filter(grupo_id=campaign.grupo_id, user=request.user).exists():
+            return Response({'error': 'No tienes permiso para ver esta campaña.'}, status=status.HTTP_403_FORBIDDEN)
+    else:
+        if campaign.user != request.user:
+            return Response({'error': 'No tienes permiso para ver esta campaña personal.'}, status=status.HTTP_403_FORBIDDEN)
 
     features = []
     images = (
@@ -455,6 +485,7 @@ def serve_image_view(request, filename):
 # ---------------------------------------------------------------------------
 
 @api_view(['PUT'])
+@permission_classes([IsAuthenticated, CanEditDetections])
 def bulk_replace_detections_view(request, image_id):
     """
     Reemplaza masivamente todas las detecciones de una imagen.
@@ -519,6 +550,7 @@ def bulk_replace_detections_view(request, image_id):
 # ---------------------------------------------------------------------------
 
 @api_view(['PUT'])
+@permission_classes([IsAuthenticated, IsIPForImage])
 def update_image_location_view(request, image_id):
     """
     Actualiza las coordenadas GPS de una imagen.
