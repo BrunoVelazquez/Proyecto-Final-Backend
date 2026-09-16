@@ -1,8 +1,9 @@
 django
+djangorestframework
 django-cors-headers
 git+https://github.com/ImageLabUNS/LCI
-# sahi
-# ultralytics
+sahi
+ultralytics
 pillow
 sqlmodel
 geopandas
@@ -14,4 +15,5 @@ pytz
 psycopg2-binary
 dj-database-url
 python-dotenv
-supabase
+aiosmtplib
+djangorestframework-simplejwt
