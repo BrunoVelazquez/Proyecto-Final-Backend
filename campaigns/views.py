@@ -20,7 +20,7 @@ from rest_framework.views import APIView
 from .models import Campaign, CampaignImage, Detection
 from .serializers import CampaignSerializer, CampaignCreateSerializer
 from inference import run_campaign
-from users.models import User as CustomUser, MembresiaGI
+from users.models import User as CustomUser
 from users.permissions import IsIPForImage, CanEditDetections
 
 
@@ -249,33 +249,13 @@ class CampaignListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        grupo_id = request.query_params.get('grupo')
-
-        if grupo_id:
-            # Validar que el usuario sea miembro del GI
-            try:
-                grupo_id_int = int(grupo_id)
-            except ValueError:
-                return Response({'error': 'El parámetro grupo debe ser un entero.'}, status=status.HTTP_400_BAD_REQUEST)
-
-            if not MembresiaGI.objects.filter(user=request.user, grupo_id=grupo_id_int).exists():
-                return Response({'error': 'No sos miembro de ese grupo.'}, status=status.HTTP_403_FORBIDDEN)
-
-            campaigns = (
-                Campaign.objects
-                .filter(grupo_id=grupo_id_int)
-                .prefetch_related('images')
-                .order_by('-date', 'title')
-            )
-        else:
-            # Campañas personales del usuario (sin GI asignado)
-            campaigns = (
-                Campaign.objects
-                .filter(user=request.user, grupo__isnull=True)
-                .prefetch_related('images')
-                .order_by('-date', 'title')
-            )
-
+        # Campañas del usuario
+        campaigns = (
+            Campaign.objects
+            .filter(user=request.user)
+            .prefetch_related('images')
+            .order_by('-date', 'title')
+        )
         serializer = CampaignSerializer(campaigns, many=True)
         return Response({'count': campaigns.count(), 'campaigns': serializer.data})
 
@@ -365,13 +345,9 @@ def campaign_detail_view(request, campaign_id):
     if not campaign:
         return Response({'error': f'Campaña {campaign_id} no encontrada.'}, status=status.HTTP_404_NOT_FOUND)
 
-    # Validar permisos: dueño personal o miembro del GI
-    if campaign.grupo_id:
-        if not MembresiaGI.objects.filter(grupo_id=campaign.grupo_id, user=request.user).exists():
-            return Response({'error': 'No tienes permiso para ver esta campaña.'}, status=status.HTTP_403_FORBIDDEN)
-    else:
-        if campaign.user != request.user:
-            return Response({'error': 'No tienes permiso para ver esta campaña personal.'}, status=status.HTTP_403_FORBIDDEN)
+    # Validar permisos: solo el dueño de la campaña
+    if campaign.user != request.user:
+        return Response({'error': 'No tienes permiso para ver esta campaña.'}, status=status.HTTP_403_FORBIDDEN)
 
     features = []
     images = (

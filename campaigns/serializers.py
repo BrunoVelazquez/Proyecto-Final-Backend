@@ -27,7 +27,7 @@ class CampaignSerializer(serializers.ModelSerializer):
         model = Campaign
         fields = [
             'id', 'title', 'description', 'status',
-            'date', 'date_uploaded', 'model_used', 'image_count', 'grupo_id',
+            'date', 'date_uploaded', 'model_used', 'image_count',
         ]
 
     def get_image_count(self, obj):
@@ -41,11 +41,10 @@ class CampaignCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Campaign
-        fields = ['title', 'description', 'date', 'model_used', 'grupo_id']
+        fields = ['title', 'description', 'date', 'model_used']
         extra_kwargs = {
             'title': {'required': True},
             'description': {'required': False, 'allow_blank': True},
             'date': {'required': False, 'allow_null': True},
             'model_used': {'required': False},
-            'grupo_id': {'required': False, 'allow_null': True},
         }
