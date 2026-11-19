@@ -13,11 +13,13 @@ def load_data(apps, schema_editor):
     # Si por alguna razón no se encuentran, tomar el primer usuario existente como fallback.
     user_1 = User.objects.filter(mail="brunovelazquez327@gmail.com").first() or User.objects.first()
     user_2 = User.objects.filter(mail="Pabloperez@gmail.com").first() or User.objects.first()
+    user_usuario = User.objects.filter(mail="usuario@gmail.com").first()
 
     # Mapeo de archivos con usuarios y el nombre de la campaña
     seeds = [
         {"file": "seed_user_1.json", "user": user_1, "title": "Campaña Bruno"},
-        {"file": "seed_user_2.json", "user": user_2, "title": "Campaña Pablo"}
+        {"file": "seed_user_2.json", "user": user_2, "title": "Campaña Pablo"},
+        {"file": "seed_user_1.json", "user": user_usuario, "title": "Campaña Usuario"}
     ]
 
     for seed in seeds:
@@ -110,7 +112,8 @@ def reverse_data(apps, schema_editor):
     Campaign = apps.get_model('campaigns', 'Campaign')
     Campaign.objects.filter(title__in=[
         "Campaña Bruno", 
-        "Campaña Pablo"
+        "Campaña Pablo",
+        "Campaña Usuario"
     ]).delete()
 
 

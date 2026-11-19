@@ -13,6 +13,11 @@ def seed_users(apps, schema_editor):
         mail="Pabloperez@gmail.com",
         password=make_password("admin123")
     )
+    User.objects.create(
+        nombre="Usuario",
+        mail="usuario@gmail.com",
+        password=make_password("user123")
+    )
     
     # Crear un superusuario de Django (para el panel de administración /auth/)
     AuthUser = apps.get_model('auth', 'User')
