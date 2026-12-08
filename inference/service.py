@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import threading
 from typing import Optional
 
 from .base import BaseModelAdapter
@@ -22,7 +23,7 @@ from .registry import MODEL_REGISTRY
 
 class ModelService:
     """
-    Punto de entrada único desde FastAPI para ejecutar inferencia.
+    Punto de entrada único para ejecutar inferencia sobre imágenes.
 
     Uso típico:
         service = ModelService(default_model_path="modelos/best.pt")
@@ -55,8 +56,30 @@ class ModelService:
 
         self._adapter: Optional[BaseModelAdapter] = None
         self._adapter_hash: Optional[str]         = None
+        self._lock = threading.Lock()
 
     # ── API pública ────────────────────────────────────────────────────────
+
+    def warmup(
+        self,
+        use_local: bool = False,
+        local_path: Optional[str] = None,
+        confidence: Optional[float] = None,
+        device: Optional[str] = None,
+    ) -> None:
+        """Carga el adaptador por adelantado antes de paralelizar la inferencia."""
+        resolved_path, _ = self._resolve_model_path(use_local, local_path)
+        conf = confidence if confidence is not None else self._default_confidence
+        dev  = device     if device     is not None else self._default_device
+        self._get_adapter(resolved_path, conf, dev)
+
+    def release(self) -> None:
+        """Descarga el adaptador de memoria (útil para modelos temporales de un solo uso)."""
+        with self._lock:
+            if self._adapter is not None:
+                self._adapter.invalidate_cache()
+                self._adapter = None
+                self._adapter_hash = None
 
     def run(
         self,
@@ -123,15 +146,16 @@ class ModelService:
         self, model_path: str, confidence: float, device: str
     ) -> BaseModelAdapter:
         """
-        Devuelve el adaptador activo.
+        Devuelve el adaptador activo (thread-safe).
         Lo recarga sólo si la configuración (path / confidence / device) cambió.
         """
-        AdapterClass = MODEL_REGISTRY[self._model_type]
-        candidate    = AdapterClass(model_path, confidence, device)
+        with self._lock:
+            AdapterClass = MODEL_REGISTRY[self._model_type]
+            candidate    = AdapterClass(model_path, confidence, device)
 
-        if self._adapter is None or self._adapter_hash != candidate._config_hash:
-            self._adapter      = candidate
-            self._adapter_hash = candidate._config_hash
-            self._adapter.load()
+            if self._adapter is None or self._adapter_hash != candidate._config_hash:
+                self._adapter      = candidate
+                self._adapter_hash = candidate._config_hash
+                self._adapter.load()
 
-        return self._adapter
+            return self._adapter

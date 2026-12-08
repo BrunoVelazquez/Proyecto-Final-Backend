@@ -10,6 +10,7 @@ Expone:
 from __future__ import annotations
 
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
@@ -24,20 +25,24 @@ _BASE_DIR = Path(settings.BASE_DIR)
 if str(_BASE_DIR) not in sys.path:
     sys.path.insert(0, str(_BASE_DIR))
 
+_DEFAULT_MODEL_PATH = str(_BASE_DIR / 'modelos' / 'best.pt')
 _model_service: Optional[ModelService] = None
+_service_lock = threading.Lock()
 _executor = ThreadPoolExecutor(max_workers=4)
 
 
 def _get_model_service() -> ModelService:
-    """Instancia ModelService la primera vez que se llama (lazy init)."""
+    """Instancia ModelService global la primera vez que se llama (thread-safe lazy init)."""
     global _model_service
     if _model_service is None:
-        _model_service = ModelService(
-            default_model_path=str(_BASE_DIR / 'modelos' / 'best.pt'),
-            model_type='yolov8',
-            default_device='cpu',
-            default_confidence=0.3,
-        )
+        with _service_lock:
+            if _model_service is None:
+                _model_service = ModelService(
+                    default_model_path=_DEFAULT_MODEL_PATH,
+                    model_type='yolov8',
+                    default_device='cpu',
+                    default_confidence=0.3,
+                )
     return _model_service
 
 
@@ -100,48 +105,71 @@ def get_track_point(img_path: str, gps_log_path: Optional[str]) -> Optional[dict
 
 # ── Inferencia ─────────────────────────────────────────────────────────────────
 
-def _run_image(img_path: str, gps_log_path: Optional[str]) -> dict:
+def _run_image(
+    service: ModelService,
+    img_path: str,
+    gps_log_path: Optional[str],
+    run_kwargs: Optional[dict] = None,
+) -> dict:
     """Ejecuta inferencia + GPS para una imagen. Devuelve dict con resultado."""
     track_point = get_track_point(img_path, gps_log_path)
-    prediction = _get_model_service().run(
+    prediction = service.run(
         image_path=img_path,
         slice_height=640,
         slice_width=640,
         overlap_height=0.1,
         overlap_width=0.1,
+        **(run_kwargs or {}),
     )
     return {
         'image_name':       Path(img_path).name,
         'track_point':      track_point,
         'detections':       prediction.detections,
         'model_name':       prediction.model_name,
+        'model_source':     prediction.model_source,
         'total_detections': prediction.total,
     }
 
 
-def run_campaign(img_paths: list[str], gps_log_path: Optional[str]) -> list[dict]:
+def run_campaign(
+    img_paths: list[str],
+    gps_log_path: Optional[str],
+    model_path: Optional[str] = None,
+) -> list[dict]:
     """
     Orquesta la inferencia en paralelo para múltiples imágenes.
 
     Args:
         img_paths:    Lista de rutas absolutas a las imágenes temporales.
         gps_log_path: Ruta al archivo GPS log, o None.
+        model_path:   Ruta temporal a un archivo .pt propio (un solo uso), o None
+                      para usar el modelo por defecto del servidor.
 
     Returns:
-        Lista de dicts con los resultados por imagen:
-        [
-            {
-                'image_name': str,
-                'track_point': dict | None,
-                'detections': list[Detection],
-                'model_name': str,
-                'total_detections': int,
-            },
-            ...
-        ]
+        Lista de dicts con los resultados por imagen.
     """
+    if model_path:
+        service = ModelService(
+            default_model_path=_DEFAULT_MODEL_PATH,
+            model_type='ultralytics',
+            default_device='cpu',
+            default_confidence=0.3,
+        )
+        run_kwargs = {'use_local': True, 'local_path': model_path}
+        try:
+            service.warmup(**run_kwargs)
+            futures = [
+                _executor.submit(_run_image, service, path, gps_log_path, run_kwargs)
+                for path in img_paths
+            ]
+            return [f.result() for f in futures]
+        finally:
+            service.release()
+
+    service = _get_model_service()
+    service.warmup()
     futures = [
-        _executor.submit(_run_image, path, gps_log_path)
+        _executor.submit(_run_image, service, path, gps_log_path, None)
         for path in img_paths
     ]
     return [f.result() for f in futures]

@@ -24,16 +24,50 @@ from users.models import User as CustomUser
 from users.permissions import IsIPForImage, CanEditDetections
 
 
-def process_campaign_background(campaign_id, tmpdir_path, gps_log_path, img_paths, user_id):
+def _validate_model_upload(uploaded_file):
+    """
+    Valida el archivo de pesos .pt opcional subido por el usuario.
+    Retorna un mensaje de error (str) si es inválido, o None si es válido.
+    """
+    filename = getattr(uploaded_file, 'name', '') or ''
+    if Path(filename).suffix.lower() != '.pt':
+        return 'El archivo de modelo debe tener extensión .pt.'
+
+    max_mb = getattr(settings, 'MAX_MODEL_UPLOAD_MB', 200)
+    max_bytes = max_mb * 1024 * 1024
+    if uploaded_file.size == 0:
+        return 'El archivo de modelo está vacío.'
+    if uploaded_file.size > max_bytes:
+        return f'El archivo de modelo supera el límite máximo permitido de {max_mb} MB.'
+
+    pos = uploaded_file.tell() if hasattr(uploaded_file, 'tell') else 0
+    header = uploaded_file.read(4)
+    uploaded_file.seek(pos)
+    if header != b'PK\x03\x04':
+        return 'El archivo .pt no tiene un formato de pesos PyTorch válido (ZIP).'
+
+    return None
+
+
+def process_campaign_background(
+    campaign_id,
+    tmpdir_path,
+    gps_log_path,
+    img_paths,
+    user_id,
+    model_path=None,
+):
     """
     Proceso pesado de inferencia de ML que corre en segundo plano usando threading.
+    Si `model_path` está presente, el modelo se usa únicamente para esta campaña
+    y se elimina junto con `tmpdir_path` al finalizar.
     """
     try:
         campaign = Campaign.objects.get(id=campaign_id)
         user = CustomUser.objects.get(id=user_id)
         
         # Delegar inferencia al módulo ML
-        results = run_campaign(img_paths, gps_log_path)
+        results = run_campaign(img_paths, gps_log_path, model_path=model_path)
 
         # Persistir resultados en la base de datos
         geojson_features = []
@@ -92,11 +126,12 @@ def process_campaign_background(campaign_id, tmpdir_path, gps_log_path, img_path
         except:
             pass
     finally:
-        # Limpiar directorio temporal una vez terminado (o fallado) el proceso
-        try:
-            shutil.rmtree(tmpdir_path)
-        except Exception as e:
-            print(f"Error borrando directorio temporal {tmpdir_path}: {e}")
+        # Limpiar directorio temporal (gps_log / custom_model.pt) sin tocar data/images/
+        if tmpdir_path:
+            try:
+                shutil.rmtree(tmpdir_path)
+            except Exception as e:
+                print(f"Error borrando directorio temporal {tmpdir_path}: {e}")
 
 
 # ---------------------------------------------------------------------------
@@ -243,8 +278,9 @@ class CampaignListView(APIView):
         title       – str                    (optional, default: "Nueva Campaña")
         description – str                    (optional)
         date        – YYYY-MM-DD             (optional)
-        model_used  – str                    (optional, default: "yolov8")
+        model_used  – str                    (optional, default: "yolov8" o "custom:<nombre>.pt")
         gps_log     – archivo TXT/CSV GPS    (optional)
+        modelo      – archivo .pt de pesos   (optional, un solo uso; se borra al terminar)
     """
     permission_classes = [IsAuthenticated]
 
@@ -267,10 +303,25 @@ class CampaignListView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        modelo = request.FILES.get('modelo')
+        if modelo:
+            validation_error = _validate_model_upload(modelo)
+            if validation_error:
+                return Response(
+                    {'error': validation_error},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
         title       = request.POST.get('title', '').strip() or 'Nueva Campaña'
         description = request.POST.get('description', '')
         date        = request.POST.get('date') or timezone.now()
-        model_used  = request.POST.get('model_used', 'yolov8')
+        explicit_model_used = request.POST.get('model_used', '').strip()
+        if explicit_model_used:
+            model_used = explicit_model_used
+        elif modelo:
+            model_used = f'custom:{Path(modelo.name).name}'
+        else:
+            model_used = 'yolov8'
         gps_log     = request.FILES.get('gps_log')
 
         # Crear campaña con estado 'processing'
@@ -284,46 +335,76 @@ class CampaignListView(APIView):
             status='processing',
         )
 
+        tmpdir_path = None
+        img_paths = []
         try:
-            # Crear directorio temporal que borraremos cuando termine el hilo
-            tmpdir_path = tempfile.mkdtemp()
-            tmp = Path(tmpdir_path)
-
-            # Guardar GPS log si se adjuntó
+            # Directorio temporal solo para archivos efímeros (gps_log y modelo .pt)
             gps_log_path = None
-            if gps_log:
-                gps_log_path = str(tmp / gps_log.name)
-                with open(gps_log_path, 'wb') as f:
-                    for chunk in gps_log.chunks():
-                        f.write(chunk)
+            model_path = None
+            if gps_log or modelo:
+                tmpdir_path = tempfile.mkdtemp()
+                tmp = Path(tmpdir_path)
 
-            # Guardar imágenes temporalmente
-            img_paths = []
+                if gps_log:
+                    gps_log_path = str(tmp / Path(gps_log.name).name)
+                    with open(gps_log_path, 'wb') as f:
+                        for chunk in gps_log.chunks():
+                            f.write(chunk)
+
+                if modelo:
+                    model_path = str(tmp / 'custom_model.pt')
+                    with open(model_path, 'wb') as f:
+                        for chunk in modelo.chunks():
+                            f.write(chunk)
+
+            # Persistir imágenes en data/images/ antes de lanzar la detección
+            images_dir = Path(settings.BASE_DIR) / 'data' / 'images'
+            images_dir.mkdir(parents=True, exist_ok=True)
+            used_names = set()
             for upload in imagenes:
-                p = tmp / upload.name
-                with open(p, 'wb') as f:
+                safe_name = Path(upload.name).name or 'image.jpg'
+                stored_name = f'c{campaign.id}_{safe_name}'
+                if stored_name in used_names:
+                    stem, suffix = Path(safe_name).stem, Path(safe_name).suffix
+                    idx = 1
+                    while f'c{campaign.id}_{stem}_{idx}{suffix}' in used_names:
+                        idx += 1
+                    stored_name = f'c{campaign.id}_{stem}_{idx}{suffix}'
+                used_names.add(stored_name)
+
+                dest = images_dir / stored_name
+                with open(dest, 'wb') as f:
                     for chunk in upload.chunks():
                         f.write(chunk)
-                img_paths.append(str(p))
+                img_paths.append(str(dest))
 
             # Lanzar proceso en segundo plano
             thread = threading.Thread(
                 target=process_campaign_background,
-                args=(campaign.id, tmpdir_path, gps_log_path, img_paths, request.user.id)
+                args=(campaign.id, tmpdir_path, gps_log_path, img_paths, request.user.id, model_path)
             )
             thread.start()
 
         except Exception as exc:
+            if tmpdir_path:
+                shutil.rmtree(tmpdir_path, ignore_errors=True)
+            for p in img_paths:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
             campaign.status = 'error'
             campaign.save()
             return Response({'error': str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         return Response({
             'campaign': {
-                'id':          campaign.id,
-                'title':       campaign.title,
-                'status':      campaign.status,
-                'image_count': len(imagenes),
+                'id':           campaign.id,
+                'title':        campaign.title,
+                'status':       campaign.status,
+                'image_count':  len(imagenes),
+                'model_used':   campaign.model_used,
+                'custom_model': bool(modelo),
             },
             'message': 'La campaña está siendo procesada en segundo plano.',
         }, status=status.HTTP_202_ACCEPTED)
