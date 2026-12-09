@@ -9,6 +9,7 @@ from pathlib import Path
 from django.contrib.auth import get_user_model
 from PIL import Image
 from django.conf import settings
+from django.db import transaction
 from django.http import HttpResponse, HttpResponseRedirect, Http404
 from django.utils import timezone
 from rest_framework import status
@@ -69,43 +70,43 @@ def process_campaign_background(
         # Delegar inferencia al módulo ML
         results = run_campaign(img_paths, gps_log_path, model_path=model_path)
 
-        # Persistir resultados en la base de datos
-        geojson_features = []
+        # Persistir resultados en la base de datos de forma atómica
         total_campaign_summary = {}
-        for r in results:
-            tp = r['track_point']
+        with transaction.atomic():
+            for r in results:
+                tp = r['track_point']
 
-            summary = {}
-            for d in r['detections']:
-                summary[d.category] = summary.get(d.category, 0) + 1
-                total_campaign_summary[d.category] = total_campaign_summary.get(d.category, 0) + 1
+                summary = {}
+                for d in r['detections']:
+                    summary[d.category] = summary.get(d.category, 0) + 1
+                    total_campaign_summary[d.category] = total_campaign_summary.get(d.category, 0) + 1
 
-            cam_img = CampaignImage.objects.create(
-                campaign=campaign,
-                filename=r['image_name'],
-                file_url='',
-                latitude=tp['latitude']   if tp else None,
-                longitude=tp['longitude'] if tp else None,
-                altitude=tp['altitude']   if tp else None,
-                accuracy=tp.get('accuracy') if tp else None,
-                gps_matched=tp.get('gps_matched', False) if tp else False,
-                captured_timestamp=tp['timestamp'] if tp and tp.get('timestamp') else None,
-                detections_summary=summary,
-            )
-
-            Detection.objects.bulk_create([
-                Detection(
-                    campaign_image=cam_img,
-                    class_id=d.class_id,
-                    class_name=d.category,
-                    score=d.score,
-                    bbox=d.bbox,
+                cam_img = CampaignImage.objects.create(
+                    campaign=campaign,
+                    filename=r['image_name'],
+                    file_url='',
+                    latitude=tp['latitude']   if tp else None,
+                    longitude=tp['longitude'] if tp else None,
+                    altitude=tp['altitude']   if tp else None,
+                    accuracy=tp.get('accuracy') if tp else None,
+                    gps_matched=tp.get('gps_matched', False) if tp else False,
+                    captured_timestamp=tp['timestamp'] if tp and tp.get('timestamp') else None,
+                    detections_summary=summary,
                 )
-                for d in r['detections']
-            ])
 
-        campaign.status = 'completed'
-        campaign.save()
+                Detection.objects.bulk_create([
+                    Detection(
+                        campaign_image=cam_img,
+                        class_id=d.class_id,
+                        class_name=d.category,
+                        score=d.score,
+                        bbox=d.bbox,
+                    )
+                    for d in r['detections']
+                ])
+
+            campaign.status = 'completed'
+            campaign.save()
 
         # Enviar mail de notificacion
         from .services import MailSender
@@ -571,28 +572,29 @@ def bulk_replace_detections_view(request, image_id):
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    # 1. Borrar todas las detecciones viejas de esta imagen
-    Detection.objects.filter(campaign_image=img).delete()
+    with transaction.atomic():
+        # 1. Borrar todas las detecciones viejas de esta imagen
+        Detection.objects.filter(campaign_image=img).delete()
 
-    # 2. Crear las nuevas en bulk
-    to_create = []
-    summary = {}
-    for d in new_detections_data:
-        cat = d.get('category', 'unknown')
-        to_create.append(Detection(
-            campaign_image=img,
-            class_id=0,
-            class_name=cat,
-            score=d.get('score', 1.0),
-            bbox=d.get('bbox', []),
-        ))
-        summary[cat] = summary.get(cat, 0) + 1
+        # 2. Crear las nuevas en bulk
+        to_create = []
+        summary = {}
+        for d in new_detections_data:
+            cat = d.get('category', 'unknown')
+            to_create.append(Detection(
+                campaign_image=img,
+                class_id=0,
+                class_name=cat,
+                score=d.get('score', 1.0),
+                bbox=d.get('bbox', []),
+            ))
+            summary[cat] = summary.get(cat, 0) + 1
 
-    Detection.objects.bulk_create(to_create)
+        Detection.objects.bulk_create(to_create)
 
-    # 3. Actualizar el resumen de la imagen
-    img.detections_summary = summary
-    img.save(update_fields=['detections_summary'])
+        # 3. Actualizar el resumen de la imagen
+        img.detections_summary = summary
+        img.save(update_fields=['detections_summary'])
 
     return Response({
         'image_id': image_id,
