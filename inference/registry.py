@@ -11,10 +11,8 @@ from .base import BaseModelAdapter
 #   3. Instanciar ModelService con model_type="<clave>".
 # ══════════════════════════════════════════════════════════════════════════════
 
-from .yolov8_sahi      import YOLOv8SAHIAdapter
 from .ultralytics_sahi import UltralyticsAdapter
 
 MODEL_REGISTRY: dict[str, type[BaseModelAdapter]] = {
-    "yolov8":       YOLOv8SAHIAdapter,   # adaptador original, tipo específico
-    "ultralytics":  UltralyticsAdapter,  # universal — detecta la versión sola
+    "ultralytics":  UltralyticsAdapter,  # universal — detecta la arquitectura sola (YOLOv8/v10/v11/v26, etc.)
 }

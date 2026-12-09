@@ -48,7 +48,7 @@ class CustomModelUploadAPITest(TestCase):
 
         self.assertEqual(resp.status_code, 202)
         self.assertFalse(resp.data['campaign']['custom_model'])
-        self.assertEqual(resp.data['campaign']['model_used'], 'yolov8')
+        self.assertEqual(resp.data['campaign']['model_used'], 'yolov10x')
 
         mock_thread.assert_called_once()
         _, kwargs = mock_thread.call_args

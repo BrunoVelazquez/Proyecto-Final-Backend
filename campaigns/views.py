@@ -279,7 +279,7 @@ class CampaignListView(APIView):
         title       – str                    (optional, default: "Nueva Campaña")
         description – str                    (optional)
         date        – YYYY-MM-DD             (optional)
-        model_used  – str                    (optional, default: "yolov8" o "custom:<nombre>.pt")
+        model_used  – str                    (optional, default: "yolov10x" o "custom:<nombre>.pt")
         gps_log     – archivo TXT/CSV GPS    (optional)
         modelo      – archivo .pt de pesos   (optional, un solo uso; se borra al terminar)
     """
@@ -322,7 +322,7 @@ class CampaignListView(APIView):
         elif modelo:
             model_used = f'custom:{Path(modelo.name).name}'
         else:
-            model_used = 'yolov8'
+            model_used = 'yolov10x'
         gps_log     = request.FILES.get('gps_log')
 
         # Crear campaña con estado 'processing'

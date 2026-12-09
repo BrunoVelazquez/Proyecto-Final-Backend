@@ -17,7 +17,7 @@ from .models import PredictionResult
 #   • Hash de configuración para detectar cambios y reusar instancias.
 #   • Helpers: is_loaded, ensure_loaded, invalidate_cache.
 #
-# Los adaptadores concretos (YOLOv8SAHIAdapter, etc.) heredan de esta clase
+# Los adaptadores concretos (UltralyticsAdapter, etc.) heredan de esta clase
 # y sólo necesitan implementar load() y predict().
 # ══════════════════════════════════════════════════════════════════════════════
 

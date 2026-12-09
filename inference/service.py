@@ -39,7 +39,7 @@ class ModelService:
     def __init__(
         self,
         default_model_path: str,
-        model_type: str = "yolov8",
+        model_type: str = "ultralytics",
         default_device: str = "cpu",
         default_confidence: float = 0.3,
     ) -> None:

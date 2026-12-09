@@ -39,7 +39,7 @@ def _get_model_service() -> ModelService:
             if _model_service is None:
                 _model_service = ModelService(
                     default_model_path=_DEFAULT_MODEL_PATH,
-                    model_type='yolov8',
+                    model_type='ultralytics',
                     default_device='cpu',
                     default_confidence=0.3,
                 )
