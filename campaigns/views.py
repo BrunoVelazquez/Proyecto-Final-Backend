@@ -412,16 +412,46 @@ class CampaignListView(APIView):
 
 
 # ---------------------------------------------------------------------------
-# GET /api/campaigns/<campaign_id>/
+# GET    /api/campaigns/<campaign_id>/ → GeoJSON FeatureCollection
+# DELETE /api/campaigns/<campaign_id>/ → soft delete (solo completed o error)
 # ---------------------------------------------------------------------------
 
-@api_view(['GET'])
+_DELETABLE_STATUSES = {'completed', 'error'}
+
+
+def _soft_delete_campaign(campaign):
+    if campaign.status not in _DELETABLE_STATUSES:
+        return Response(
+            {
+                'error': (
+                    f"No se puede eliminar una campaña en estado '{campaign.status}'. "
+                    "Solo se pueden eliminar campañas en estado 'completed' o 'error'."
+                )
+            },
+            status=status.HTTP_409_CONFLICT,
+        )
+
+    campaign.soft_delete()
+    return Response(
+        {
+            'deleted_campaign_id': campaign.id,
+            'title': campaign.title,
+            'deleted_at': campaign.deleted_at.isoformat(),
+            'message': 'Campaña eliminada correctamente.',
+        },
+        status=status.HTTP_200_OK,
+    )
+
+
+@api_view(['GET', 'DELETE'])
 @permission_classes([IsAuthenticated])
 def campaign_detail_view(request, campaign_id):
     """
-    Devuelve las detecciones de una campaña estructuradas como GeoJSON FeatureCollection,
-    compatible con Leaflet/OpenStreetMap.
-    Devuelve 404 si la campaña no existe.
+    GET: Devuelve las detecciones de una campaña estructuradas como GeoJSON
+    FeatureCollection, compatible con Leaflet/OpenStreetMap.
+
+    DELETE: Realiza eliminación lógica (soft delete) de la campaña si pertenece
+    al usuario autenticado y está en estado 'completed' o 'error'.
     """
     campaign = Campaign.objects.filter(id=campaign_id).first()
     if not campaign:
@@ -429,7 +459,10 @@ def campaign_detail_view(request, campaign_id):
 
     # Validar permisos: solo el dueño de la campaña
     if campaign.user != request.user:
-        return Response({'error': 'No tienes permiso para ver esta campaña.'}, status=status.HTTP_403_FORBIDDEN)
+        return Response({'error': 'No tienes permiso para acceder a esta campaña.'}, status=status.HTTP_403_FORBIDDEN)
+
+    if request.method == 'DELETE':
+        return _soft_delete_campaign(campaign)
 
     features = []
     images = (
@@ -498,7 +531,10 @@ def serve_image_view(request, filename):
     # 1. Validar que la imagen exista
     # Nota: Quitamos la validación de usuario (campaign__user=request.user) para permitir
     # que las etiquetas <img> (sin token) puedan cargar la imagen (es un compromiso común en prototipos).
-    img_obj = CampaignImage.objects.filter(filename=filename).first()
+    img_obj = CampaignImage.objects.filter(
+        filename=filename,
+        campaign__deleted_at__isnull=True,
+    ).first()
     if not img_obj:
         raise Http404("Imagen no encontrada.")
 
@@ -558,7 +594,10 @@ def bulk_replace_detections_view(request, image_id):
             {"category": "Lobo", "score": 1.0, "bbox": [15, 30, 40, 50]}
         ]
     """
-    img = CampaignImage.objects.filter(id=image_id).first()
+    img = CampaignImage.objects.filter(
+        id=image_id,
+        campaign__deleted_at__isnull=True,
+    ).first()
     if not img:
         return Response(
             {'error': f'Imagen con ID {image_id} no encontrada en la base de datos.'},
@@ -620,7 +659,10 @@ def update_image_location_view(request, image_id):
             "longitude": -64.456
         }
     """
-    img = CampaignImage.objects.filter(id=image_id).first()
+    img = CampaignImage.objects.filter(
+        id=image_id,
+        campaign__deleted_at__isnull=True,
+    ).first()
     if not img:
         return Response(
             {'error': f'Imagen con ID {image_id} no encontrada.'},

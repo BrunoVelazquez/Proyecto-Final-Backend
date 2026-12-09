@@ -1,14 +1,33 @@
 from django.db import models
+from django.utils import timezone
+
+
+class ActiveCampaignManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(deleted_at__isnull=True)
+
 
 class Campaign(models.Model):
     user = models.ForeignKey('users.User', on_delete=models.CASCADE, default=1, related_name='campaigns')
 
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True, null=True)
-    status = models.CharField(max_length=50, default='completed') # pending, processing, completed
+    status = models.CharField(max_length=50, default='completed') # pending, processing, completed, error
     date = models.DateField(null=True, blank=True)
     date_uploaded = models.DateTimeField(null=True, auto_now_add=True)
     model_used = models.CharField(max_length=100, default='ground_truth')
+    deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    objects = ActiveCampaignManager()
+    all_objects = models.Manager()
+
+    @property
+    def is_deleted(self) -> bool:
+        return self.deleted_at is not None
+
+    def soft_delete(self) -> None:
+        self.deleted_at = timezone.now()
+        self.save(update_fields=['deleted_at'])
 
     def __str__(self):
         return self.title

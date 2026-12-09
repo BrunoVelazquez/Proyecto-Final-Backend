@@ -3,9 +3,17 @@ from .models import Campaign, CampaignImage, Detection
 
 @admin.register(Campaign)
 class CampaignAdmin(admin.ModelAdmin):
-    list_display = ('id', 'title', 'user', 'status', 'date')
-    list_filter = ('status', 'date')
+    list_display = ('id', 'title', 'user', 'status', 'date', 'deleted_at')
+    list_filter = ('status', 'date', 'deleted_at')
     search_fields = ('title', 'user__nombre')
+    actions = ('restore_campaigns',)
+
+    def get_queryset(self, request):
+        return Campaign.all_objects.all()
+
+    @admin.action(description='Restaurar campañas eliminadas (soft delete)')
+    def restore_campaigns(self, request, queryset):
+        queryset.update(deleted_at=None)
 
 @admin.register(CampaignImage)
 class CampaignImageAdmin(admin.ModelAdmin):

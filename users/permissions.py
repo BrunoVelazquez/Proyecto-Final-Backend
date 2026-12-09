@@ -13,7 +13,12 @@ class IsIPForImage(BasePermission):
         if not image_id:
             return True  # Deja que la view maneje el 404
 
-        img = CampaignImage.objects.select_related('campaign').filter(id=image_id).first()
+        img = (
+            CampaignImage.objects
+            .select_related('campaign')
+            .filter(id=image_id, campaign__deleted_at__isnull=True)
+            .first()
+        )
         if not img:
             return True  # Deja que la view maneje el 404
 
@@ -32,7 +37,12 @@ class CanEditDetections(BasePermission):
         if not image_id:
             return True  # Deja que la view maneje el 404
 
-        img = CampaignImage.objects.select_related('campaign').filter(id=image_id).first()
+        img = (
+            CampaignImage.objects
+            .select_related('campaign')
+            .filter(id=image_id, campaign__deleted_at__isnull=True)
+            .first()
+        )
         if not img:
             return True  # Deja que la view maneje el 404
 
